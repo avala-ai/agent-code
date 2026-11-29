@@ -319,12 +319,12 @@ fn parse_patch(patch: &str) -> Result<Vec<FileOp>, String> {
                 .next()
                 .unwrap_or(old);
             // Expect +++ line
-            let plus = lines.next().unwrap_or("").trim().to_string();
-            let new = plus
-                .trim_start_matches("+++ ")
-                .trim()
-                .strip_prefix("b/")
-                .unwrap_or_else(|| plus.trim_start_matches("+++ ").trim());
+            let plus = lines
+                .next()
+                .and_then(|line| line.strip_prefix("+++ "))
+                .ok_or("expected +++ file header after ---")?
+                .trim();
+            let new = plus.strip_prefix("b/").unwrap_or(plus);
             let new = new.split_whitespace().next().unwrap_or(new);
             let path = if new != "/dev/null" && !new.is_empty() {
                 PathBuf::from(new)
@@ -359,23 +359,27 @@ fn parse_patch(patch: &str) -> Result<Vec<FileOp>, String> {
     Ok(ops)
 }
 
+fn starts_file_section(lines: &std::iter::Peekable<std::str::Lines<'_>>) -> bool {
+    let mut lookahead = lines.clone();
+    let Some(line) = lookahead.next() else {
+        return false;
+    };
+    line.trim_end().starts_with("*** ")
+        || (line.starts_with("--- ")
+            && lookahead
+                .next()
+                .is_some_and(|next| next.starts_with("+++ ")))
+}
+
 fn drain_until_file_header(lines: &mut std::iter::Peekable<std::str::Lines<'_>>) {
-    while let Some(l) = lines.peek() {
-        let t = l.trim();
-        if t.starts_with("*** ") || t.starts_with("--- ") {
-            break;
-        }
+    while lines.peek().is_some() && !starts_file_section(lines) {
         lines.next();
     }
 }
 
 fn parse_add_body(lines: &mut std::iter::Peekable<std::str::Lines<'_>>) -> String {
     let mut out = String::new();
-    while let Some(l) = lines.peek() {
-        let t = l.trim_end();
-        if t.starts_with("*** ") || t.starts_with("--- ") {
-            break;
-        }
+    while lines.peek().is_some() && !starts_file_section(lines) {
         let body = lines.next().unwrap();
         let content = if let Some(rest) = body.strip_prefix('+') {
             rest
@@ -411,12 +415,7 @@ fn parse_update_hunks(
         }
     };
 
-    while let Some(l) = lines.peek() {
-        let raw = *l;
-        let t = raw.trim_end();
-        if t.starts_with("*** ") || t.starts_with("--- ") {
-            break;
-        }
+    while lines.peek().is_some() && !starts_file_section(lines) {
         let line = lines.next().unwrap();
 
         if line.starts_with("@@") {
@@ -476,6 +475,11 @@ fn apply_hunks(before: &str, hunks: &[Hunk]) -> Result<String, String> {
         content = content.replace("\r\n", "\n");
     }
 
+    let unterminated = !content.is_empty() && !content.ends_with('\n');
+    if unterminated {
+        content.push('\n');
+    }
+
     for (i, hunk) in hunks.iter().enumerate() {
         let old_block = join_lines(&hunk.old_lines);
         let new_block = join_lines(&hunk.new_lines);
@@ -484,9 +488,6 @@ fn apply_hunks(before: &str, hunks: &[Hunk]) -> Result<String, String> {
         }
         if old_block.is_empty() {
             // Pure insertion at EOF if no old context.
-            if !content.ends_with('\n') && !content.is_empty() {
-                content.push('\n');
-            }
             content.push_str(&new_block);
             continue;
         }
@@ -518,6 +519,9 @@ fn apply_hunks(before: &str, hunks: &[Hunk]) -> Result<String, String> {
         content.replace_range(idx..idx + old_block.len(), &new_block);
     }
 
+    if unterminated {
+        content.pop();
+    }
     if uses_crlf {
         content = content.replace('\n', "\r\n");
     }
@@ -628,6 +632,48 @@ mod tests {
         let after = apply_hunks(before, &hunks).unwrap();
         assert!(after.contains("println!(\"new\")"));
         assert!(!after.contains("println!(\"old\")"));
+    }
+
+    #[test]
+    fn edit_unterminated_last_line_preserves_line_endings() {
+        let hunk = Hunk {
+            old_lines: vec!["b".into(), "c".into()],
+            new_lines: vec!["b".into(), "C".into()],
+        };
+        for eol in ["\n", "\r\n"] {
+            let before = format!("a{eol}b{eol}c");
+            assert_eq!(
+                apply_hunks(&before, std::slice::from_ref(&hunk)).unwrap(),
+                format!("a{eol}b{eol}C")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn remove_sql_comment_before_next_unified_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        let sql = dir.path().join("query.sql");
+        let txt = dir.path().join("other.txt");
+        std::fs::write(&sql, "select 1\n-- old\n").unwrap();
+        std::fs::write(&txt, "old\n").unwrap();
+        let patch = "\
+--- a/query.sql
++++ b/query.sql
+@@
+ select 1
+--- old
+--- a/other.txt
++++ b/other.txt
+@@
+-old
++new
+";
+        ApplyPatchTool
+            .call(json!({ "patch": patch }), &ctx(dir.path().to_path_buf()))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(sql).unwrap(), "select 1\n");
+        assert_eq!(std::fs::read_to_string(txt).unwrap(), "new\n");
     }
 
     #[test]
