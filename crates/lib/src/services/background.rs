@@ -218,7 +218,6 @@ pub struct TaskInfo {
 /// Manages background task lifecycle.
 pub struct TaskManager {
     tasks: Arc<Mutex<HashMap<TaskId, TaskInfo>>>,
-    next_id: Arc<Mutex<u64>>,
     /// Cancellation handles for tasks that own a live process or future
     /// (currently `LocalShell`). [`Self::kill`] fires the token so the
     /// spawned runtime can terminate the work — and, on Unix, the whole
@@ -235,7 +234,6 @@ impl TaskManager {
     pub fn new() -> Self {
         Self {
             tasks: Arc::new(Mutex::new(HashMap::new())),
-            next_id: Arc::new(Mutex::new(1)),
             cancels: Arc::new(Mutex::new(HashMap::new())),
             persist_dir: None,
         }
@@ -302,14 +300,12 @@ impl TaskManager {
         color: Option<SubagentColor>,
         limiter: Option<Arc<crate::services::agent_control::AgentExecutionLimiter>>,
     ) -> TaskId {
-        let id = self.allocate_id(id_prefix_for(kind)).await;
+        let id = new_task_id(kind);
         let output_file = task_output_path(&id);
         if let Some(parent) = output_file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        // Truncate up front: ids and cache paths recur across process
-        // starts, so a reader must never see a previous run's output —
-        // and reading before this run finishes means "empty", not ENOENT.
+        // A reader can open the file before the task produces any output.
         if let Err(e) = tokio::fs::File::create(&output_file).await {
             debug!("could not pre-create task output {output_file:?}: {e}");
         }
@@ -415,14 +411,12 @@ impl TaskManager {
         payload: TaskPayload,
         color: Option<SubagentColor>,
     ) -> TaskId {
-        let id = self.allocate_id(id_prefix_for(kind)).await;
+        let id = new_task_id(kind);
         let output_file = task_output_path(&id);
         if let Some(parent) = output_file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        // Truncate up front: ids and cache paths recur across process
-        // starts, so a reader must never see a previous run's output —
-        // and reading before this run finishes means "empty", not ENOENT.
+        // A reader can open the file before the task produces any output.
         if let Err(e) = tokio::fs::File::create(&output_file).await {
             debug!("could not pre-create task output {output_file:?}: {e}");
         }
@@ -749,17 +743,7 @@ impl TaskManager {
             adopted += 1;
         }
 
-        // Advance the id counter past every loaded id (including ones we
-        // pruned/skipped) so a new same-prefix task can't reallocate an
-        // adopted id and overwrite its record, journal, and output.
-        let max_seen = tasks.keys().filter_map(|id| numeric_suffix(id)).max();
         drop(tasks);
-        if let Some(m) = max_seen {
-            let mut next = self.next_id.lock().await;
-            if *next <= m {
-                *next = m + 1;
-            }
-        }
 
         // Reserve a concurrency slot for each adopted, still-running
         // subagent so new background spawns this session can't start up to
@@ -786,13 +770,6 @@ impl TaskManager {
             info!("Adopted {adopted} background task(s) from a previous session");
         }
         adopted
-    }
-
-    async fn allocate_id(&self, prefix: &str) -> TaskId {
-        let mut next = self.next_id.lock().await;
-        let id = format!("{prefix}{next}");
-        *next += 1;
-        id
     }
 }
 
@@ -988,27 +965,16 @@ fn reclassify_on_adopt(mut info: TaskInfo, alive: bool) -> TaskInfo {
     info
 }
 
-/// Parse the numeric suffix of a task id (`"b12"` → `12`).
-///
-/// Task ids are a single-letter kind prefix followed by a global
-/// counter value; [`TaskManager::adopt`] uses this to advance the
-/// counter past recovered ids.
-fn numeric_suffix(id: &str) -> Option<u64> {
-    let start = id.find(|c: char| c.is_ascii_digit())?;
-    id[start..].parse::<u64>().ok()
-}
-
-/// Two-letter id prefix per kind so the `/tasks` table tells them
-/// apart at a glance.
-const fn id_prefix_for(kind: TaskKind) -> &'static str {
-    match kind {
+fn new_task_id(kind: TaskKind) -> TaskId {
+    let prefix = match kind {
         TaskKind::LocalShell => "b",
         TaskKind::LocalAgent => "a",
         TaskKind::LocalWorkflow => "w",
         TaskKind::MonitorMcp => "m",
         TaskKind::RemoteAgent => "r",
         TaskKind::Dream => "d",
-    }
+    };
+    format!("{prefix}{}", uuid::Uuid::new_v4().simple())
 }
 
 /// Directory where task journals (`<id>.json`) and captured output
@@ -1057,42 +1023,31 @@ mod tests {
         }
     }
 
-    /// A still-running task must read as empty output, not ENOENT — and
-    /// never as a previous run's leftovers under a recycled id/path.
     #[tokio::test]
-    async fn registering_truncates_any_stale_output_file() {
-        // Dream kind ('d' ids): the other tests in this module churn the
-        // shared 'a'/'b' output paths concurrently.
+    async fn independent_managers_preserve_both_outputs_and_journals() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = TaskManager::with_persistence(dir.path().into());
+        let second = TaskManager::with_persistence(dir.path().into());
         let payload = || TaskPayload::Dream { note: None };
-        let mgr = TaskManager::new();
-        let id = mgr.register("first", TaskKind::Dream, payload()).await;
-        assert_eq!(
-            mgr.read_output(&id).await.unwrap(),
-            "",
-            "running task did not read as empty"
-        );
-        mgr.write_output(&id, "stale from a previous run")
-            .await
-            .unwrap();
+        let a = first.register("first", TaskKind::Dream, payload()).await;
+        first.write_output(&a, "one").await.unwrap();
+        let b = second.register("second", TaskKind::Dream, payload()).await;
+        assert_eq!(second.read_output(&b).await.unwrap(), "");
+        assert_eq!(first.read_output(&a).await.unwrap(), "one");
+        second.write_output(&b, "two").await.unwrap();
 
-        // Simulate an id recycled by a later process start: registering
-        // over the same output path must truncate it.
-        let mgr2 = TaskManager::new();
-        let id2 = mgr2.register("second", TaskKind::Dream, payload()).await;
-        assert_eq!(id2, id, "test premise: ids recycle across managers");
-        assert_eq!(
-            mgr2.read_output(&id2).await.unwrap(),
-            "",
-            "stale output survived re-registration"
-        );
+        let recovered = TaskManager::with_persistence(dir.path().into());
+        assert_eq!(recovered.adopt(None).await, 2);
+        assert_eq!(recovered.read_output(&a).await.unwrap(), "one");
+        assert_eq!(recovered.read_output(&b).await.unwrap(), "two");
+        recovered.drain_completions().await;
+        assert_eq!(recovered.clear_finished().await.len(), 2);
     }
 
     /// Viewers show a tail; the read must be bounded rather than
     /// materializing an arbitrarily large output file first.
     #[tokio::test]
     async fn read_output_tail_skips_the_head_of_large_output() {
-        // RemoteAgent kind ('r' ids): shell tests churn the shared 'b'
-        // output paths concurrently, and registering truncates them.
         let mgr = TaskManager::new();
         let id = mgr
             .register(
@@ -1451,35 +1406,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn numeric_suffix_parses_kind_prefixed_ids() {
-        assert_eq!(numeric_suffix("b12"), Some(12));
-        assert_eq!(numeric_suffix("a3"), Some(3));
-        assert_eq!(numeric_suffix("w0"), Some(0));
-        assert_eq!(numeric_suffix("x"), None);
-        assert_eq!(numeric_suffix(""), None);
-    }
-
     #[tokio::test]
-    async fn adopt_advances_next_id_past_recovered_ids() {
-        let dir = unique_persist_dir();
-        let mut info = mk_info("b5", TaskStatus::Running);
-        info.pid = Some(0x7FFF_FFFE); // dead → reclassified, still loaded
-        persist_info(&dir, &info);
+    async fn adopted_legacy_task_keeps_its_output_after_a_new_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut legacy = mk_info("b1", TaskStatus::Completed);
+        legacy.output_file = dir.path().join("b1.out");
+        std::fs::write(&legacy.output_file, "legacy output").unwrap();
+        persist_info(dir.path(), &legacy);
 
-        let mgr = TaskManager::with_persistence(dir.clone());
+        let mgr = TaskManager::with_persistence(dir.path().into());
         assert_eq!(mgr.adopt(None).await, 1);
-
-        // A newly allocated task must not collide with the adopted id.
         let new_id = mgr
-            .register("x", TaskKind::LocalShell, shell_payload("noop"))
+            .register("new shell", TaskKind::LocalShell, shell_payload("noop"))
             .await;
-        assert_ne!(new_id, "b5", "new task reused the adopted id");
-        assert!(
-            numeric_suffix(&new_id).unwrap() > 5,
-            "id counter not advanced past adopted id: {new_id}"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(new_id.starts_with('b'));
+        assert_eq!(mgr.read_output(&new_id).await.unwrap(), "");
+        assert_eq!(mgr.read_output("b1").await.unwrap(), "legacy output");
+        assert!(journal_path(dir.path(), "b1").exists());
     }
 }
