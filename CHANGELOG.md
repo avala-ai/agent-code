@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*No changes yet.*
+
+## [0.31.1] - 2026-11-29
+
 ### Fixed
 
+- Background tasks now use unique IDs so concurrent sessions preserve their output and recovery journals (#669). Existing task IDs remain readable.
+- Grep ignores empty optional filters and reports search errors, preserving partial matches when available (#668).
+- ApplyPatch rejects ambiguous edits when matching context overlaps (#667).
 - ApplyPatch can edit the last line of a file that lacks a final newline and remove SQL comments beginning with `-- `. Thanks to Jeetu SK for reporting both bugs and suggesting the fixes.
 - **`Glob` with an empty `path` no longer walks the whole filesystem** — an empty or blank `path` was joined with the pattern as `/<pattern>`, so a project search became a walk from `/` that looked like a hang. Empty now means the working directory, and relative paths in `Glob` and `Grep` resolve against the session's working directory.
 - **Eval harness gives each agent run a time limit** — a run that never exits now fails that attempt after 5 minutes instead of holding the suite until the CI job is cancelled; the agent's stdin is closed.
@@ -695,7 +702,8 @@ Initial public release.
 - **Cross-platform support**: Linux (x86_64, aarch64) and macOS (x86_64, Apple Silicon)
 - **Installation methods**: cargo install, Homebrew tap, curl script, prebuilt binaries
 
-[Unreleased]: https://github.com/avala-ai/agent-code/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/avala-ai/agent-code/compare/v0.31.1...HEAD
+[0.31.1]: https://github.com/avala-ai/agent-code/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/avala-ai/agent-code/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/avala-ai/agent-code/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/avala-ai/agent-code/compare/v0.28.0...v0.29.0
