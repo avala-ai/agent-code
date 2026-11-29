@@ -491,15 +491,10 @@ fn apply_hunks(before: &str, hunks: &[Hunk]) -> Result<String, String> {
             content.push_str(&new_block);
             continue;
         }
-        // Only accept matches anchored at a line start. A raw substring
-        // match can land mid-line (e.g. hunk `let x = 1;` inside
-        // `    let x = 1;`), splicing the replacement after the leading
-        // indentation and silently corrupting the line — and mid-line hits
-        // also inflated the ambiguity count below.
-        let matches: Vec<usize> = content
-            .match_indices(&old_block)
-            .map(|(idx, _)| idx)
-            .filter(|&idx| idx == 0 || content.as_bytes()[idx - 1] == b'\n')
+        // Check each line start so overlapping context blocks count as ambiguous.
+        let matches: Vec<usize> = std::iter::once(0)
+            .chain(content.match_indices('\n').map(|(index, _)| index + 1))
+            .filter(|&index| content[index..].starts_with(&old_block))
             .collect();
         if matches.is_empty() {
             return Err(format!(
@@ -688,6 +683,16 @@ mod tests {
         }];
         let err = apply_hunks(before, &hunks).unwrap_err();
         assert!(err.contains("not found"), "got: {err}");
+    }
+
+    #[test]
+    fn overlapping_context_is_ambiguous() {
+        let hunk = Hunk {
+            old_lines: vec!["a".into(), "a".into()],
+            new_lines: vec!["changed".into()],
+        };
+        let error = apply_hunks("a\na\na\n", &[hunk]).unwrap_err();
+        assert!(error.contains("matched 2 times"), "{error}");
     }
 
     #[test]
