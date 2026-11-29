@@ -116,8 +116,14 @@ impl Tool for GrepTool {
         let search_path =
             super::resolve_search_root(input.get("path").and_then(|v| v.as_str()), &ctx.cwd);
 
-        let glob_filter = input.get("glob").and_then(|v| v.as_str());
-        let type_filter = input.get("type").and_then(|v| v.as_str());
+        let glob_filter = input
+            .get("glob")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        let type_filter = input
+            .get("type")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
 
         let case_insensitive = input
             .get("-i")
@@ -307,6 +313,18 @@ impl Tool for GrepTool {
             ));
         }
 
+        // Both search engines use 1 for a successful search with no matches.
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            let diagnostic = String::from_utf8_lossy(&output.stderr);
+            let detail: String = diagnostic.trim().chars().take(4096).collect();
+            let mut message = format!("Search failed ({}): {detail}", output.status);
+            if !result.is_empty() {
+                message.push_str("\nPartial results:\n");
+                message.push_str(&result);
+            }
+            return Ok(ToolResult::error(message));
+        }
+
         if result.is_empty() {
             result = "No matches found.".to_string();
         }
@@ -414,6 +432,45 @@ mod tests {
 
     fn test_ctx() -> ToolContext {
         ctx_with(None)
+    }
+
+    #[tokio::test]
+    async fn empty_optional_filters_search_all_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sample.txt"), "first\nHello\n").unwrap();
+        let out = GrepTool
+            .call(
+                json!({
+                    "pattern": "Hello",
+                    "glob": "",
+                    "type": "",
+                    "path": dir.path(),
+                    "output_mode": "content",
+                }),
+                &test_ctx(),
+            )
+            .await
+            .unwrap();
+        assert!(!out.is_error);
+        assert!(
+            out.content.contains("sample.txt:2:Hello"),
+            "{}",
+            out.content
+        );
+    }
+
+    #[tokio::test]
+    async fn search_failure_is_distinct_from_no_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sample.txt"), "first\n").unwrap();
+        for (pattern, expected_error) in [("[", true), ("absent", false)] {
+            let out = GrepTool
+                .call(json!({"pattern": pattern, "path": dir.path()}), &test_ctx())
+                .await
+                .unwrap();
+            assert_eq!(out.is_error, expected_error, "{}", out.content);
+            assert_eq!(out.content.contains("No matches found."), !expected_error);
+        }
     }
 
     #[tokio::test]
