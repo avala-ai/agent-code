@@ -1,190 +1,61 @@
 ---
-title: "Quickstart"
-description: "Get up and running with Agent Code in minutes"
+title: "Your first session"
+description: "Install the CLI, connect a model, and ask about your repository."
 ---
+
+Start in a Git repository you know. This walkthrough takes you from installing the CLI to getting an answer you can verify against your own files.
 
 ## Install
 
-<CodeGroup>
-```bash one-liner
-curl -fsSL https://raw.githubusercontent.com/avala-ai/agent-code/main/install.sh | bash
+```sh
+npm install -g @avala-ai/agent-code
+agent --version
 ```
 
-```bash cargo
-cargo install agent-code
-```
+The second command prints `agent` and the installed version. For Homebrew, Cargo, standalone binaries, or Docker, see [Installation](/installation).
 
-```bash homebrew
-brew install avala-ai/tap/agent-code
-```
-
-```bash from source
-git clone https://github.com/avala-ai/agent-code.git
-cd agent-code
-cargo build --release -p agent-code
-# Binary: target/release/agent
-```
-</CodeGroup>
-
-## Authenticate
-
-Agent Code works with any major LLM provider. Set a key, or use a subscription login:
-
-<CodeGroup>
-```bash Anthropic (Claude)
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
-
-```bash OpenAI (GPT)
-export OPENAI_API_KEY="sk-..."
-```
-
-```bash Any provider
-export AGENT_CODE_API_KEY="your-key"
-export AGENT_CODE_API_BASE_URL="https://api.your-provider.com/v1"
-```
-
-```bash subscription
-agent login codex   # ChatGPT / Codex
-agent login xai     # SuperGrok / X Premium
-```
-</CodeGroup>
-
-See [Authentication](./authentication.mdx) for full options.
+<span id="authenticate" />
+<span id="first-run-onboarding" />
 
 ## Start the agent
 
-```bash
-agent                 # fullscreen interactive TUI
-agent -p "say hi"     # headless one-shot
+Launch the agent from a terminal in your repository.
+
+```sh
+agent
 ```
 
-### First-run onboarding
-
-The first time you launch `agent` on a new machine, you'll see a
-welcome banner with the version, an ASCII logo, and a theme picker
-with a live diff preview pane:
-
-```
-  Welcome to agent-code v<version>
-  ……………………………………………………………………………………………………………………
-
-       <ASCII "AC" monogram>
-
-  ……………………………………………………………………………………………………………………
-
-  Let's get started.
-
-  Choose the text style that looks best with your terminal
-  To change this later, run /theme
-
-   ❯ 1. Auto (match terminal)        ✔
-     2. Dark mode
-     3. Light mode
-     4. Dark mode (colorblind-friendly)
-     5. Light mode (colorblind-friendly)
-     6. Dark mode (ANSI colors only)
-     7. Light mode (ANSI colors only)
-
-   ╌╌╌╌╌╌╌╌╌╌ live diff preview ╌╌╌╌╌╌╌╌╌╌
-     1  fn render(view: &View) {
-     2 -    let title = view.heading();
-     2 +    let title = view.heading_styled();
-     3 -    println!("{title}");
-     3 +    writeln!(view.out, "{title}")?;
-     4  }
-   ↑/↓ move · 1-7 jump · Enter confirm · Esc skip
-```
-
-Use the arrow keys (or `1`–`7`) to highlight a theme; the diff
-preview re-paints in that theme's colours so you can see the result
-before committing. `Enter` saves your choice to
-`~/.config/agent-code/config.toml` under `[ui].theme`. `Esc` skips
-the picker and falls back to `auto` (which follows your terminal's
-background colour).
-
-The colourblind-friendly variants use the
-[Okabe-Ito palette](https://jfly.uni-koeln.de/color/), which is
-distinguishable for protanopia, deuteranopia, and tritanopia. The
-ANSI-only variants restrict themselves to the 16 standard ANSI
-colour codes for terminals that don't support truecolour.
-
-A sentinel file at `~/.config/agent-code/.onboarding-complete`
-records that you've seen the picker so it doesn't re-prompt every
-launch. To re-open the picker any time, type `/theme` at the prompt.
-
-Then you'll see:
-
-```
- agent  session a1b2c3d
-Type your message, or /help for commands. Ctrl+C to cancel, Ctrl+D to exit.
-
->
-```
+If you already configured a provider, the session opens with that configuration. Otherwise, follow setup to choose a provider and credentials. See [Authentication](/authentication) for environment variables and supported sign-in methods.
 
 ## Try it out
 
-Type a natural language request:
+Try this question in the session.
 
-```
-> what files are in this project?
-```
-
-The agent will use the `Glob` and `FileRead` tools to explore and answer.
-
-Try something more complex:
-
-```
-> add a health check endpoint to the API server that returns the git commit hash
+```text
+Where are the tests in this project? Name two files and explain what each tests.
 ```
 
-The agent will:
-1. Read the existing code to understand the project structure
-2. Find how other endpoints are defined
-3. Write the new endpoint
-4. Run tests if they exist
+Look for the search or read operations in the transcript. Open one of the files in your editor and compare its contents with the answer.
+
+To try an edit, describe a small change to a test you recognize. Review the proposed file or shell operation when prompted. Use [plan mode](/plan-mode) to explore a change before editing.
 
 ## Slash commands
 
-Type `/help` to see all available commands:
-
-```
-> /help
-
-Available commands:
-
-  /help           Show this help message
-  /clear          Clear conversation history
-  /cost           Show session cost and token usage
-  /model          Show or change the current model
-  /commit         Commit current changes
-  /review         Review current diff for issues
-  /plan           Toggle plan mode (read-only)
-  /doctor         Check environment health
-  ...
-```
+| Command | When to use it |
+| --- | --- |
+| `/help` | Browse commands available in the session. |
+| `/model` | Inspect or change the model. |
+| `/plan` | Plan a change with read-only exploration. |
+| `/resume` | Return to a previous session. |
 
 ## One-shot mode
 
-For scripting and CI, use `--prompt` to run a single task and exit:
+Use a single prompt when you want the agent to answer and exit.
 
-```bash
-agent --prompt "fix the failing tests" --dangerously-skip-permissions
+```sh
+agent -p "Which command runs this project's tests?"
 ```
 
 ## Next steps
 
-<CardGroup cols={2}>
-  <Card title="Configuration" icon="gear" href="/configuration/settings">
-    Configure models, permissions, and behavior.
-  </Card>
-  <Card title="Tools" icon="wrench" href="/reference/tools">
-    See all 31 built-in tools.
-  </Card>
-  <Card title="Skills" icon="wand-magic-sparkles" href="/extending/skills">
-    Create custom reusable workflows.
-  </Card>
-  <Card title="MCP Servers" icon="plug" href="/configuration/mcp-servers">
-    Connect external tool servers.
-  </Card>
-</CardGroup>
+Set [permission rules](/concepts/permissions), try the [first project tutorial](/tutorials/first-project), or see the [headless guide](/headless) for scripting.

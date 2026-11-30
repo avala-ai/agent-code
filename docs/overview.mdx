@@ -1,73 +1,38 @@
 ---
-title: "Overview"
-description: "Open-source AI coding agent for the terminal — TUI, headless, ACP"
+title: "Agent Code documentation"
+sidebarTitle: "Overview"
+description: "Work on your repository from the terminal. Connect a model, ask a question about your code, and review the changes the agent proposes."
 ---
 
-# What is Agent Code?
+## Start a session
 
-**Agent Code** is an open-source, AI-powered coding agent for the terminal. You describe what you want; it reads your codebase, runs commands, edits files, and iterates until the task is done.
+With npm installed, run these commands in the repository you want to explore.
 
-It is written in **Rust** (single static binary), **MIT licensed**, **multi-provider**, and **does not phone home** unless you opt into telemetry.
+```sh
+npm install -g @avala-ai/agent-code
+agent
+```
 
-## What can it do?
+On first launch, choose your provider and follow the sign-in prompts. Ask **“Where are the tests in this project?”** to see the agent search your files.
+
+[Follow the quickstart](/quickstart) or choose [another install method](/installation).
+
+## Find a guide
 
 <CardGroup cols={2}>
-  <Card title="Read and understand code" icon="magnifying-glass">
-    Search, read, trace dependencies, and explain how systems work.
-  </Card>
-  <Card title="Write and edit code" icon="pen">
-    Create files, targeted edits, apply_patch, refactors, and multi-file changes.
-  </Card>
-  <Card title="Run commands" icon="terminal">
-    Shell, tests, git, builds — with permissions and optional OS sandbox.
-  </Card>
-  <Card title="Multi-step agent work" icon="diagram-project">
-    Tool loops, subagents, plan mode, skills, MCP, and session resume.
-  </Card>
+  <Card title="Connect a model" icon="plug" href="/authentication">Use a provider key, a supported subscription, or a local endpoint.</Card>
+  <Card title="Control tool access" icon="shield" href="/concepts/permissions">Choose which edits and commands require your approval.</Card>
+  <Card title="Connect a tool server" icon="server" href="/tutorials/mcp-integration">Give the agent access to tools from an MCP server.</Card>
+  <Card title="Teach a workflow" icon="book" href="/extending/skills">Package a repeatable project task as a skill.</Card>
 </CardGroup>
 
-## How it works
+## Choose an interface
 
-1. You type a request (TUI, `-p`, ACP, or HTTP)
-2. The query engine sends context + history to your configured LLM
-3. The model streams text and tool calls
-4. Tools run under the permission system (and optional sandbox)
-5. Results feed back into the model until the turn finishes
+| To do this | Start here |
+| --- | --- |
+| Work interactively in a terminal | Run `agent` and open the [keyboard shortcuts](/keyboard-shortcuts). |
+| Run one task from a script | Pass a prompt with `agent -p`. See [headless mode](/headless). |
+| Connect an editor | Run `agent acp` for the [editor bridge](/extending/ide-bridge). |
+| Embed the Rust engine | Use the [library API reference](https://avala-ai.github.io/agent-code/api/agent_code_lib/index.html). |
 
-```
-You: "add input validation to the signup endpoint"
-
-Agent:
-  → FileRead src/routes/signup.rs
-  → Grep "validate" src/
-  → FileEdit src/routes/signup.rs
-  → Bash "cargo test"
-  ✓ Tests pass. Validation added.
-```
-
-## Surfaces
-
-| Surface | Command | Role |
-|---------|---------|------|
-| Interactive TUI | `agent` | Fullscreen transcript, modals, queue, tasks |
-| Headless | `agent -p "…"` | Scripts and CI |
-| HTTP | `agent --serve` | Local API / Flutter client |
-| ACP | `agent acp` | IDE stdio bridge |
-| Security scan | `agent security-scan` | Whole-repo AMR scan |
-
-## Key features
-
-- **Modern fullscreen TUI** with streaming, HITL modals, mode badge, prompt queue
-- **30+ tools** — files, shell, search, worktrees, web, LSP, MCP, subagents, monitors, cron
-- **Multi-provider** — Anthropic, OpenAI, Azure, xAI, Google, OpenRouter, local OpenAI-compatible, and more
-- **Skills & plugins** — reusable workflows and project conventions (`AGENTS.md`)
-- **Permissions** — ask / allow / plan / accept_edits / auto, protected dirs, bypass lock
-- **Sessions** — save, resume, fork, rewind, compact
-- **Security-scan** — plan → shard → map → reduce vulnerability hunting
-- **Privacy default** — no product telemetry unless you opt in
-
-## Where to go next
-
-- [Install](./installation.mdx) · [Quickstart](./quickstart.mdx) · [User guide index](./user-guide/README.md)
-- [Keyboard shortcuts](./keyboard-shortcuts.mdx) · [Authentication](./authentication.mdx)
-- [World-class TUI plan](./design/tui-world-class-parity.md) (product bar for the interactive UI)
+For details on a particular option, look up [CLI flags](/reference/cli-flags), [slash commands](/reference/commands), or [configuration settings](/configuration/settings). To see how a request moves through the engine, read [the agent loop](/concepts/agent-loop).

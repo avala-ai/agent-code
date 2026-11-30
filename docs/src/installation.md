@@ -1,3 +1,4 @@
+# Installation
 
 ## Requirements
 
@@ -14,6 +15,14 @@ curl -fsSL https://raw.githubusercontent.com/avala-ai/agent-code/main/install.sh
 agent --version
 ```
 
+### npm
+
+```sh
+npm install -g @avala-ai/agent-code
+```
+
+To update an npm installation, run `npm install -g @avala-ai/agent-code@latest`.
+
 ### Cargo
 
 ```bash
@@ -29,15 +38,15 @@ brew install avala-ai/tap/agent-code
 
 ### Prebuilt binaries
 
-Download from [GitHub Releases](https://github.com/avala-ai/agent-code/releases):
+Choose the archive for your system. You can also browse [all releases](https://github.com/avala-ai/agent-code/releases).
 
 | Platform | Architecture | Archive |
 |----------|-------------|---------|
-| Linux | x86_64 | `agent-linux-x86_64.tar.gz` |
-| Linux | aarch64 | `agent-linux-aarch64.tar.gz` |
-| macOS | x86_64 | `agent-macos-x86_64.tar.gz` |
-| macOS | Apple Silicon | `agent-macos-aarch64.tar.gz` |
-| Windows | x86_64 | `agent-windows-x86_64.zip` |
+| Linux | x86_64 | [agent-linux-x86_64.tar.gz](https://github.com/avala-ai/agent-code/releases/latest/download/agent-linux-x86_64.tar.gz) |
+| Linux | aarch64 | [agent-linux-aarch64.tar.gz](https://github.com/avala-ai/agent-code/releases/latest/download/agent-linux-aarch64.tar.gz) |
+| macOS | x86_64 | [agent-macos-x86_64.tar.gz](https://github.com/avala-ai/agent-code/releases/latest/download/agent-macos-x86_64.tar.gz) |
+| macOS | Apple Silicon | [agent-macos-aarch64.tar.gz](https://github.com/avala-ai/agent-code/releases/latest/download/agent-macos-aarch64.tar.gz) |
+| Windows | x86_64 | [agent-windows-x86_64.zip](https://github.com/avala-ai/agent-code/releases/latest/download/agent-windows-x86_64.zip) |
 
 ```bash
 # Example: macOS Apple Silicon
@@ -64,7 +73,7 @@ cargo build --release -p agent-code
 
 ```bash
 agent --version
-agent -p "reply with only: ok" --permission-mode allow
+agent -p "Reply with the word OK."
 ```
 
 ## Uninstall
@@ -72,6 +81,9 @@ agent -p "reply with only: ok" --permission-mode allow
 ```bash
 # curl installer / manual
 rm "$(which agent)"
+
+# npm
+npm uninstall -g @avala-ai/agent-code
 
 # Cargo
 cargo uninstall agent-code

@@ -3,9 +3,9 @@
   "theme": "mint",
   "name": "Agent Code",
   "colors": {
-    "primary": "#0D9373",
-    "light": "#07C983",
-    "dark": "#0D9373"
+    "primary": "#583490",
+    "light": "#593698",
+    "dark": "#cdb6ff"
   },
   "logo": {
     "dark": "/logo/dark.svg",
@@ -22,7 +22,7 @@
     "primary": {
       "type": "button",
       "label": "Install",
-      "href": "https://github.com/avala-ai/agent-code#install"
+      "href": "/installation"
     }
   },
   "navigation": {
