@@ -881,7 +881,7 @@ fn responses_stop_reason(response: Option<&Value>) -> Option<StopReason> {
 /// on where the token counts ride — a dedicated trailing chunk with an empty
 /// `choices` array, or the same chunk as the finish delta — so this is called
 /// on every chunk rather than only when a delta is absent.
-fn merge_chat_usage(usage: &mut Usage, parsed: &Value) {
+pub(super) fn merge_chat_usage(usage: &mut Usage, parsed: &Value) {
     let Some(u) = parsed.get("usage").filter(|u| !u.is_null()) else {
         return;
     };
