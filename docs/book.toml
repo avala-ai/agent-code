@@ -1,5 +1,5 @@
 [book]
-title = "agent-code Documentation"
+title = "Agent Code Docs"
 authors = ["Avala AI"]
 language = "en"
 src = "src"
@@ -8,7 +8,10 @@ src = "src"
 build-dir = "../docs-out"
 
 [output.html]
-default-theme = "navy"
+default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/avala-ai/agent-code"
 site-url = "https://avala-ai.github.io/agent-code/"
+additional-css = ["theme/reader.css"]
+additional-js = ["theme/reader.js"]
+no-section-label = true

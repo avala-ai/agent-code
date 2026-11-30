@@ -1,120 +1,57 @@
+# Your first session
+
+Start in a Git repository you know. This walkthrough takes you from installing the CLI to getting an answer you can verify against your own files.
 
 ## Install
 
-<CodeGroup>
-```bash cargo (recommended)
-cargo install agent-code
+```sh
+npm install -g @avala-ai/agent-code
+agent --version
 ```
 
-```bash homebrew
-brew install avala-ai/tap/agent-code
-```
+The second command prints `agent` and the installed version. For Homebrew, Cargo, standalone binaries, or Docker, see [Installation](installation.md).
 
-```bash from source
-git clone https://github.com/avala-ai/agent-code.git
-cd agent-code
-cargo build --release
-# Binary: target/release/agent
-```
-</CodeGroup>
-
-## Set your API key
-
-agent-code works with any LLM provider. Set the key for the one you use:
-
-<CodeGroup>
-```bash Anthropic (Claude)
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
-
-```bash OpenAI (GPT)
-export OPENAI_API_KEY="sk-..."
-```
-
-```bash Any provider
-export AGENT_CODE_API_KEY="your-key"
-export AGENT_CODE_API_BASE_URL="https://api.your-provider.com/v1"
-```
-</CodeGroup>
+<span id="set-your-api-key"></span>
 
 ## Start the agent
 
-```bash
+Launch the agent from a terminal in your repository.
+
+```sh
 agent
 ```
 
-You'll see:
-
-```
- agent  session a1b2c3d
-Type your message, or /help for commands. Ctrl+C to cancel, Ctrl+D to exit.
-
->
-```
+If you already configured a provider, the session opens with that configuration. Otherwise, follow setup to choose a provider and credentials. See [Authentication](authentication.md) for environment variables and supported sign-in methods.
 
 ## Try it out
 
-Type a natural language request:
+Try this question in the session.
 
-```
-> what files are in this project?
-```
-
-The agent will use the `Glob` and `FileRead` tools to explore and answer.
-
-Try something more complex:
-
-```
-> add a health check endpoint to the API server that returns the git commit hash
+```text
+Where are the tests in this project? Name two files and explain what each tests.
 ```
 
-The agent will:
-1. Read the existing code to understand the project structure
-2. Find how other endpoints are defined
-3. Write the new endpoint
-4. Run tests if they exist
+Look for the search or read operations in the transcript. Open one of the files in your editor and compare its contents with the answer.
+
+To try an edit, describe a small change to a test you recognize. Review the proposed file or shell operation when prompted. Use [plan mode](plan-mode.md) to explore a change before editing.
 
 ## Slash commands
 
-Type `/help` to see all available commands:
-
-```
-> /help
-
-Available commands:
-
-  /help           Show this help message
-  /clear          Clear conversation history
-  /cost           Show session cost and token usage
-  /model          Show or change the current model
-  /commit         Commit current changes
-  /review         Review current diff for issues
-  /plan           Toggle plan mode (read-only)
-  /doctor         Check environment health
-  ...
-```
+| Command | When to use it |
+| --- | --- |
+| `/help` | Browse commands available in the session. |
+| `/model` | Inspect or change the model. |
+| `/plan` | Plan a change with read-only exploration. |
+| `/resume` | Return to a previous session. |
 
 ## One-shot mode
 
-For scripting and CI, use `--prompt` to run a single task and exit:
+Use a single prompt when you want the agent to answer and exit.
 
-```bash
-agent --prompt "fix the failing tests" --dangerously-skip-permissions
+```sh
+agent -p "Which command runs this project's tests?"
 ```
 
 ## Next steps
 
-<CardGroup cols={2}>
-  <Card title="Configuration" icon="gear" href="/configuration/settings">
-    Configure models, permissions, and behavior.
-  </Card>
-  <Card title="Tools" icon="wrench" href="/reference/tools">
-    See all 31 built-in tools.
-  </Card>
-  <Card title="Skills" icon="wand-magic-sparkles" href="/extending/skills">
-    Create custom reusable workflows.
-  </Card>
-  <Card title="MCP Servers" icon="plug" href="/configuration/mcp-servers">
-    Connect external tool servers.
-  </Card>
-</CardGroup>
+Set [permission rules](concepts/permissions.md), try the [first project tutorial](tutorials/first-project.md), or see the [headless guide](headless.md) for scripting.

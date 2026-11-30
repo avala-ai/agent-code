@@ -41,7 +41,9 @@ jobs:
           RUSTDOCFLAGS: "--default-theme ayu"
 
       - name: Copy rustdoc into docs site
-        run: cp -r target/doc docs-out/api
+        run: |
+          mkdir -p docs-out/api
+          cp -R target/doc/. docs-out/api/
 
       - name: Add rustdoc redirect
         run: echo '<meta http-equiv="refresh" content="0; url=agent_code_lib/">' > docs-out/api/index.html
