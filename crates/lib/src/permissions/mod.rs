@@ -697,7 +697,7 @@ pub(crate) const PROTECTED_DIRS: &[&str] = &[
 ];
 
 /// Returns true for tools that modify the filesystem.
-fn is_write_tool(tool_name: &str) -> bool {
+pub(crate) fn is_write_tool(tool_name: &str) -> bool {
     matches!(
         tool_name,
         "FileWrite" | "FileEdit" | "MultiEdit" | "NotebookEdit" | "ApplyPatch"

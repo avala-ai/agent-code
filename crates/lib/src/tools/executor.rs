@@ -250,15 +250,6 @@ async fn execute_single_tool(
             };
         }
         PermissionDecision::Ask(prompt) => {
-            // Session allows key on (tool, normalized input shape) so
-            // "allow for session" does not blanket every future call of
-            // the same tool name (M0 AllowSession store).
-            let allow_key = session_allow_key(&call.name, &call.input);
-            // A persistent grant is matched by exact key over the full
-            // normalized operation, so it covers this call and nothing
-            // adjacent to it. Reached only from `Ask`, so it can never
-            // override a `deny`, and destructive commands are already
-            // rejected by `validate_input` before any of this runs.
             let sandbox_state = sandbox_grant_state(ctx.sandbox.as_deref());
             approved_binding = tool.grant_binding(&call.input, &ctx);
             let binding = approved_binding.clone();
@@ -271,14 +262,16 @@ async fn execute_single_tool(
                 binding.as_ref(),
                 &destinations,
             );
-            // Both shapes are tagged, so a crafted input cannot make one
-            // spell the other. Matching stays full string equality.
-            let broad_entry = session_scope_entry(SessionKeyShape::Broad, &allow_key);
-            let exact_entry = session_scope_entry(SessionKeyShape::Exact, &grant_key);
+            // Writes must match the approved payload and resolved destinations even
+            // within one session. Only other tools can reuse a broader session key.
+            let broad_entry = (!crate::permissions::is_write_tool(&call.name))
+                .then(|| format!("session\0{}", session_allow_key(&call.name, &call.input)));
+            let exact_entry = format!("exact\0{grant_key}");
             let session_allowed = match ctx.session_allows {
                 Some(ref allows) => {
                     let allows = allows.lock().await;
-                    allows.contains(&broad_entry) || allows.contains(&exact_entry)
+                    allows.contains(&exact_entry)
+                        || broad_entry.as_ref().is_some_and(|key| allows.contains(key))
                 }
                 None => false,
             };
@@ -359,19 +352,15 @@ async fn execute_single_tool(
                     }
                     super::PermissionResponse::AllowSession => {
                         if let Some(ref allows) = ctx.session_allows {
-                            allows.lock().await.insert(broad_entry);
+                            allows
+                                .lock()
+                                .await
+                                .insert(broad_entry.unwrap_or(exact_entry));
                         }
                     }
                     super::PermissionResponse::AllowAlways => {
                         match ctx.persistent_grants {
-                            // Record ONLY the exact key. Routing "always"
-                            // through the session-allow store would widen
-                            // it for the rest of this session (that store
-                            // reduces writes to their path) and would
-                            // survive `/permissions clear`. The grant
-                            // store covers the current session too, and
-                            // keeps the answer in memory if the disk
-                            // write fails.
+                            // The store covers this session and honours revocation.
                             Some(ref grants) => {
                                 // Persist-safe label, NOT `description`:
                                 // the description embeds the full command
@@ -382,18 +371,7 @@ async fn execute_single_tool(
                                     tracing::warn!("could not persist permission grant: {e}");
                                 }
                             }
-                            // Feature disabled by the host: degrade to
-                            // session scope, the documented fallback.
-                            //
-                            // Narrowed, never widened. The stored key is
-                            // the exact one, not `allow_key`: that key
-                            // reduces a write tool to its path, so an
-                            // "always" answer for one payload would go on
-                            // to authorize any other content written to
-                            // that path for the rest of the session —
-                            // which is not what `AllowAlways` promises.
-                            // Losing durability is the documented cost of
-                            // the opt-out; losing exactness is not.
+                            // Without a durable store the exact grant lasts one session.
                             None => {
                                 if let Some(ref allows) = ctx.session_allows {
                                     allows.lock().await.insert(exact_entry);
@@ -519,38 +497,8 @@ async fn execute_single_tool(
     }
 }
 
-/// Stable session-allow key: tool name + normalized input shape.
-///
-/// Used so "allow for session" on one bash command does not auto-allow
-/// every future Bash call.
-/// Tag a session-scope entry with which key shape it is.
-///
-/// One `HashSet` holds two kinds of key: the broad `AllowSession` shape,
-/// whose tail is raw user-controlled text (a write tool's `file_path`
-/// verbatim), and the exact durable key an `AllowAlways` falls back to
-/// when the host disabled persistence. Untagged they share a namespace,
-/// and a `file_path` can be *crafted* to spell another call's exact key —
-/// approve that unwritable path "for the session" once and the call it
-/// impersonates never prompts again. The two tags differ in their first
-/// byte, so no entry of one shape can equal one of the other regardless
-/// of what the input contains.
-fn session_scope_entry(shape: SessionKeyShape, key: &str) -> String {
-    let tag = match shape {
-        SessionKeyShape::Broad => "session",
-        SessionKeyShape::Exact => "exact",
-    };
-    format!("{tag}\0{key}")
-}
-
-/// Which of the two key shapes a session-scope entry carries.
-#[derive(Clone, Copy)]
-enum SessionKeyShape {
-    /// `session_allow_key` — one `AllowSession` answer.
-    Broad,
-    /// `persistent_grant_key` — an `AllowAlways` that could not persist.
-    Exact,
-}
-
+/// Normalized input shape for broader session grants. File mutations use
+/// the context-bound exact key instead.
 pub fn session_allow_key(tool: &str, input: &serde_json::Value) -> String {
     let shape = match tool {
         "Bash" | "PowerShell" => input
@@ -612,12 +560,7 @@ pub fn sandbox_grant_state(sandbox: Option<&crate::sandbox::SandboxExecutor>) ->
 
 /// Key for a grant that outlives the session (`AllowAlways`).
 ///
-/// Deliberately stricter than [`session_allow_key`]: a durable grant must
-/// cover this exact call and nothing adjacent to it — the contract on
-/// [`crate::tools::PermissionResponse::AllowAlways`]. The session key
-/// reduces write tools to their `file_path`, which is tolerable for one
-/// session the user is watching, but on disk it would turn one approved
-/// edit into a permanent license to write *anything* to that path.
+/// File mutations also use this exact key for session-only approvals.
 ///
 /// - `Bash`/`PowerShell`: a digest of the command string plus everything
 ///   that changes what an approval *means*: the sandbox-bypass flag, the
@@ -2073,8 +2016,6 @@ mod parallel_batch_tests {
         );
     }
 
-    /// A write tool, so the session-allow key reduces to `file_path`
-    /// while the durable key covers the whole payload.
     struct WriteLikeTool {
         ran: Arc<AtomicUsize>,
     }
@@ -2110,10 +2051,11 @@ mod parallel_batch_tests {
         }
     }
 
-    struct AlwaysPrompter {
+    struct GrantPrompter {
+        response: PermissionResponse,
         asked: Arc<AtomicUsize>,
     }
-    impl PermissionPrompter for AlwaysPrompter {
+    impl PermissionPrompter for GrantPrompter {
         fn ask(
             &self,
             _tool_name: &str,
@@ -2123,18 +2065,21 @@ mod parallel_batch_tests {
             _suggested_prefix: Option<&str>,
         ) -> PermissionResponse {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            PermissionResponse::AllowAlways
+            self.response.clone()
         }
     }
 
-    /// With persistence disabled by the host, `AllowAlways` degrades to
-    /// session scope — but it must not also degrade to the *session-allow
-    /// key*, which for a write tool is only the path. Approving one
-    /// payload as "always" must not license different content written to
-    /// the same path for the rest of the session; `AllowAlways` promises
-    /// this exact call and nothing adjacent to it.
     #[tokio::test]
     async fn a_session_fallback_grant_stays_exact() {
+        assert_session_write_scope(PermissionResponse::AllowAlways).await;
+    }
+
+    #[tokio::test]
+    async fn a_session_write_grant_stays_exact() {
+        assert_session_write_scope(PermissionResponse::AllowSession).await;
+    }
+
+    async fn assert_session_write_scope(response: PermissionResponse) {
         let ran = Arc::new(AtomicUsize::new(0));
         let asked = Arc::new(AtomicUsize::new(0));
         let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(WriteLikeTool { ran: ran.clone() })];
@@ -2143,7 +2088,8 @@ mod parallel_batch_tests {
             std::env::temp_dir(),
             tokio_util::sync::CancellationToken::new(),
         );
-        ctx.permission_prompter = Some(Arc::new(AlwaysPrompter {
+        ctx.permission_prompter = Some(Arc::new(GrantPrompter {
+            response,
             asked: asked.clone(),
         }));
         // The opt-out path: a library host that never called
@@ -2157,7 +2103,7 @@ mod parallel_batch_tests {
         let write = |id: &str, content: &str| PendingToolCall {
             id: id.into(),
             name: "FileWrite".into(),
-            input: serde_json::json!({"file_path": "/tmp/grant-scope-probe", "content": content}),
+            input: serde_json::json!({"file_path": "notes.txt", "content": content}),
         };
 
         execute_tool_calls(&[write("c1", "approved")], &tools, &ctx, &checker).await;
@@ -2169,7 +2115,7 @@ mod parallel_batch_tests {
         assert_eq!(
             asked.load(Ordering::SeqCst),
             2,
-            "the always-grant widened to cover any write to that path"
+            "the grant widened to cover any write to that path"
         );
 
         // The exact call that was approved is still covered — the grant
@@ -2180,32 +2126,14 @@ mod parallel_batch_tests {
             2,
             "the approved call was re-prompted"
         );
-        assert_eq!(ran.load(Ordering::SeqCst), 3);
+        let other_project = tempfile::tempdir().unwrap();
+        ctx.cwd = other_project.path().to_owned();
+        execute_tool_calls(&[write("c4", "approved")], &tools, &ctx, &checker).await;
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
+        assert_eq!(ran.load(Ordering::SeqCst), 4);
     }
 
-    struct SessionPrompter {
-        asked: Arc<AtomicUsize>,
-    }
-    impl PermissionPrompter for SessionPrompter {
-        fn ask(
-            &self,
-            _tool_name: &str,
-            _description: &str,
-            _input_preview: Option<&str>,
-            _origin: Option<&str>,
-            _suggested_prefix: Option<&str>,
-        ) -> PermissionResponse {
-            self.asked.fetch_add(1, Ordering::SeqCst);
-            PermissionResponse::AllowSession
-        }
-    }
-
-    /// The session set holds two key shapes, and one of them ends in raw
-    /// user-controlled text. A `file_path` can therefore be *crafted* to
-    /// spell another call's exact durable key: approve that path "for the
-    /// session" — the write itself fails, the key stays — and the call it
-    /// impersonates would never prompt again. Tagging the shapes has to
-    /// keep them in separate namespaces.
+    /// A path shaped like another grant key must still receive its own approval.
     #[tokio::test]
     async fn a_crafted_session_key_cannot_impersonate_an_exact_grant() {
         let ran = Arc::new(AtomicUsize::new(0));
@@ -2247,7 +2175,8 @@ mod parallel_batch_tests {
         );
 
         let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(tool)];
-        ctx.permission_prompter = Some(Arc::new(SessionPrompter {
+        ctx.permission_prompter = Some(Arc::new(GrantPrompter {
+            response: PermissionResponse::AllowSession,
             asked: asked.clone(),
         }));
 
