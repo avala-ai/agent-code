@@ -15,7 +15,7 @@ The Rust CLI (`crates/cli`) and this client are independent surfaces over the sa
 
 ## Stack
 
-- Flutter `>= 3.19.0`, Dart SDK `>= 3.0.0` (the repo pins **3.41.6** via `.fvmrc`)
+- Flutter **3.50.3** with Dart **3.14.3**. Local FVM and Flutter CI jobs read `.fvmrc`.
 - State management: `flutter_bloc` (`SessionBloc` in `lib/`)
 - Markdown rendering: `flutter_markdown`
 - Local package dependency: `agent_code_client` (`../packages/agent_code_client`) — handles transport to the engine and abstracts native vs. web execution
@@ -33,7 +33,7 @@ fvm flutter pub get
 fvm flutter run        # picks the connected device; pass -d macos / -d linux / -d chrome
 ```
 
-If you don't use FVM, plain `flutter` works too — just make sure your local Flutter is `>= 3.19.0`.
+If you use `flutter` directly, check that `flutter --version` matches `.fvmrc`.
 
 ## Tests
 
@@ -64,7 +64,7 @@ client/
   macos/  linux/  web/   Per-platform Flutter scaffolding
   pubspec.yaml           Dart/Flutter manifest
   analysis_options.yaml  Lint rules (flutter_lints)
-  .fvmrc                 Pinned Flutter version (3.41.6)
+  .fvmrc                 Pinned Flutter version for local builds and CI
 ```
 
 ## Contributing

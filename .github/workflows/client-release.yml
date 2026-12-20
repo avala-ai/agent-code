@@ -48,6 +48,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Download agent binaries
         uses: actions/download-artifact@v8
@@ -117,7 +118,6 @@ jobs:
   build-linux:
     name: Build Linux app
     runs-on: ubuntu-latest
-    needs: []
     steps:
       - uses: actions/checkout@v7
 
@@ -131,6 +131,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Enable Linux desktop
         run: flutter config --enable-linux-desktop
@@ -156,7 +157,6 @@ jobs:
   build-web:
     name: Build web (WASM)
     runs-on: ubuntu-latest
-    needs: []
     steps:
       - uses: actions/checkout@v7
 
@@ -164,6 +164,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Get dependencies
         working-directory: client

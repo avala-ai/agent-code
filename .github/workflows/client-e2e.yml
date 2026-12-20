@@ -26,7 +26,7 @@ jobs:
 
       - uses: dart-lang/setup-dart@v1.8.2
         with:
-          sdk: stable
+          sdk: "3.14.3" # Bundled with the Flutter SDK in client/.fvmrc.
 
       - name: Get dependencies
         working-directory: packages/agent_code_client
