@@ -37,12 +37,8 @@ void main() {
 
     test('send message and receive streaming events', () async {
       final ws = await _connect();
-      final (result, events) = await _turn(ws, 'Say exactly: hello world');
+      final result = await _textTurn(ws, 'Say exactly: hello world');
       expect(result['turn_count'], 1);
-      expect(
-        events.map((event) => event.method),
-        containsAllInOrder(['events/text_delta', 'events/done']),
-      );
     });
 
     test('send message that triggers a tool call', () async {
@@ -81,8 +77,8 @@ void main() {
 
     test('multiple turns maintain conversation context', () async {
       final ws = await _connect();
-      await _turn(ws, 'Remember: the secret code is ALPHA-7.');
-      final (result, _) = await _turn(
+      await _textTurn(ws, 'Remember: the secret code is ALPHA-7.');
+      final result = await _textTurn(
         ws,
         'What is the secret code I told you? Reply with just the code.',
       );
@@ -92,7 +88,7 @@ void main() {
 
     test('status updates after a turn', () async {
       final ws = await _connect();
-      await _turn(ws, 'Say hi.');
+      await _textTurn(ws, 'Say hi.');
       final status = await ws.getStatus().timeout(_shortWait);
       expect(status.turnCount, 1);
       expect(status.costUsd, greaterThan(0));
@@ -111,6 +107,17 @@ Future<WsClient> _connect({bool allowDate = false}) async {
   addTearDown(() => ws.dispose().timeout(_shortWait));
   await ws.connect(instance.port, instance.token).timeout(_shortWait);
   return ws;
+}
+
+// These prompts never authorize a tool, even if a hidden call is attempted
+// and vetoed by the fixture's permission rules or pre-tool hook.
+Future<Map<String, dynamic>> _textTurn(WsClient ws, String prompt) async {
+  final (result, events) = await _turn(ws, prompt);
+  final methods = events.map((event) => event.method);
+  expect(methods, isNot(contains('events/tool_start')));
+  expect(methods, isNot(contains('events/tool_result')));
+  expect(result['tools_used'], <String>[]);
+  return result;
 }
 
 // ChatBloc completes streaming on events/done. Require one matching final
@@ -135,7 +142,14 @@ Future<(Map<String, dynamic>, List<JsonRpcNotification>)> _turn(
     expect(methods, isNot(contains('events/error')));
     expect(methods.where((m) => m == 'events/done'), hasLength(1));
     expect(methods.last, 'events/done');
-    expect(result['response'], isNotEmpty);
+    // ChatBloc renders text_delta.params.text only. serve.rs::on_text
+    // concatenates those same deltas to form the final response.
+    final deltas = events
+        .where((event) => event.method == 'events/text_delta')
+        .map((event) => event.params['text']);
+    expect(deltas, everyElement(isA<String>()));
+    expect(result['response'], allOf(isA<String>(), isNotEmpty));
+    expect(deltas.join(), result['response']);
     expect(events.last.params['response'], result['response']);
     return (result, events);
   } finally {

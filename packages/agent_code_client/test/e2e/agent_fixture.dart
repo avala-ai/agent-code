@@ -119,6 +119,10 @@ String _settings(bool allowDate) {
     for (final tool in denied) '{ tool = "$tool", action = "deny" }',
     if (allowDate) '{ tool = "Bash", pattern = "date", action = "allow" }',
   ];
+  // Config get and list_supported allow reads regardless of the '*' rule.
+  // The pre-tool hook must veto even tools hidden from the provider schema.
+  const dateOnly =
+      r"""[[ "$AGENT_CODE_HOOK_TOOL" == Bash && "$AGENT_CODE_HOOK_CONTEXT" == '{"command":"date"}' ]]""";
   return '''
 [security]
 disable_bypass_permissions = true
@@ -133,16 +137,13 @@ ${allowDate ? 'allowed_tools = ["Bash"]' : 'disallowed_tools = ["*"]'}
 rules = [
   ${rules.join(',\n  ')}
 ]
-''' +
-      (allowDate
-          ? r"""
+
 [[hooks]]
 event = "pre_tool_use"
 [hooks.action]
 type = "shell"
-command = '''[[ "$AGENT_CODE_HOOK_TOOL" == Bash && "$AGENT_CODE_HOOK_CONTEXT" == '{"command":"date"}' ]]'''
-"""
-          : '');
+command = ${jsonEncode(allowDate ? dateOnly : 'exit 1')}
+''';
 }
 
 // crates/cli/src/serve.rs::run_server announces the bound loopback address
