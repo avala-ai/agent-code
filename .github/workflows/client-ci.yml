@@ -23,7 +23,7 @@ jobs:
 
       - uses: dart-lang/setup-dart@v1.8.2
         with:
-          sdk: stable
+          sdk: "3.14.3" # Bundled with the Flutter SDK in client/.fvmrc.
 
       - name: Get dependencies (shared package)
         working-directory: packages/agent_code_client
@@ -47,6 +47,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Install chromedriver
         uses: nanasess/setup-chromedriver@v3
@@ -72,6 +73,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Generate macOS runner (if not committed)
         working-directory: client
@@ -86,7 +88,7 @@ jobs:
 
       - name: Analyze
         working-directory: client
-        run: flutter analyze --no-fatal-infos || true
+        run: flutter analyze --no-fatal-infos
 
       - name: Build macOS (release)
         working-directory: client

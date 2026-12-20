@@ -1,8 +1,8 @@
 # Agent Code Client
 
-Cross-platform Flutter front-end for [Agent Code](../README.md). Provides a desktop and web GUI that talks to the Rust engine through the `agent_code_client` Dart package in `../packages/agent_code_client`.
+Explore the [Agent Code](../README.md) interface in Flutter on macOS, Linux, or the web.
 
-The Rust CLI (`crates/cli`) and this client are independent surfaces over the same engine — neither embeds the other. Use the CLI for terminal workflows; use this client when you want a graphical session view, point-and-click skills, or a browser-hosted agent.
+Use the standalone Rust CLI for agent sessions. The desktop launcher is incompatible with the current CLI, and the web preview cannot start or attach to an agent.
 
 ## Platforms
 
@@ -15,7 +15,7 @@ The Rust CLI (`crates/cli`) and this client are independent surfaces over the sa
 
 ## Stack
 
-- Flutter `>= 3.19.0`, Dart SDK `>= 3.0.0` (the repo pins **3.41.6** via `.fvmrc`)
+- Flutter **3.50.3** with Dart **3.14.3**. Local FVM and Flutter CI jobs read `.fvmrc`.
 - State management: `flutter_bloc` (`SessionBloc` in `lib/`)
 - Markdown rendering: `flutter_markdown`
 - Local package dependency: `agent_code_client` (`../packages/agent_code_client`) — handles transport to the engine and abstracts native vs. web execution
@@ -33,7 +33,7 @@ fvm flutter pub get
 fvm flutter run        # picks the connected device; pass -d macos / -d linux / -d chrome
 ```
 
-If you don't use FVM, plain `flutter` works too — just make sure your local Flutter is `>= 3.19.0`.
+If you use `flutter` directly, check that `flutter --version` matches `.fvmrc`.
 
 ## Tests
 
@@ -41,10 +41,10 @@ If you don't use FVM, plain `flutter` works too — just make sure your local Fl
 # Unit / widget tests
 fvm flutter test
 
-# Integration tests (in-process, runs against a real engine)
-fvm flutter test integration_test/app_test.dart -d chrome
-# headless:
-fvm flutter test integration_test/app_test.dart -d web-server
+# Flutter UI integration tests in Chrome. Start ChromeDriver on port 4444 first.
+fvm flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/app_test.dart -d web-server \
+  --browser-name=chrome --timeout 120
 
 # End-to-end browser tests (Playwright, see e2e/playwright.config.ts)
 cd e2e
@@ -64,7 +64,7 @@ client/
   macos/  linux/  web/   Per-platform Flutter scaffolding
   pubspec.yaml           Dart/Flutter manifest
   analysis_options.yaml  Lint rules (flutter_lints)
-  .fvmrc                 Pinned Flutter version (3.41.6)
+  .fvmrc                 Pinned Flutter version for local builds and CI
 ```
 
 ## Contributing

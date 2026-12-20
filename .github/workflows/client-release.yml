@@ -48,6 +48,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Download agent binaries
         uses: actions/download-artifact@v8
@@ -74,11 +75,11 @@ jobs:
 
       - name: Run Flutter tests
         working-directory: client
-        run: flutter test || true
+        run: flutter test
 
       - name: Analyze
         working-directory: client
-        run: flutter analyze --no-fatal-infos || true
+        run: flutter analyze --no-fatal-infos
 
       - name: Build macOS app
         working-directory: client
@@ -117,7 +118,6 @@ jobs:
   build-linux:
     name: Build Linux app
     runs-on: ubuntu-latest
-    needs: []
     steps:
       - uses: actions/checkout@v7
 
@@ -131,6 +131,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Enable Linux desktop
         run: flutter config --enable-linux-desktop
@@ -156,7 +157,6 @@ jobs:
   build-web:
     name: Build web (WASM)
     runs-on: ubuntu-latest
-    needs: []
     steps:
       - uses: actions/checkout@v7
 
@@ -164,6 +164,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version-file: client/.fvmrc
 
       - name: Get dependencies
         working-directory: client
@@ -209,7 +210,9 @@ jobs:
             --notes "$(cat <<'NOTES'
           ## Agent Code Desktop Client
 
-          Cross-platform desktop client for Agent Code.
+          These previews let you explore the interface. Desktop session startup
+          is incompatible with the current CLI. The web preview cannot launch
+          or attach to an agent. Use the standalone CLI for agent sessions.
 
           ### Downloads
           - **macOS** (universal, x86_64 + aarch64): DMG installer
@@ -218,22 +221,20 @@ jobs:
 
           ### macOS Install
           1. Download the DMG
-          2. Open it and drag Agent Code to Applications
+          2. Open it and drag the app to Applications
           3. Right-click > Open on first launch (unsigned build)
 
           ### Linux Install
-          1. Extract the tar.gz
-          2. Run the `agent_code_client_app` binary
-          3. Requires GTK3
+          1. Install GTK3 and extract the tar.gz
+          2. Run `./agent_code_desktop` from the extracted directory
 
           ### Web
-          1. Extract the tar.gz to a web server
-          2. Serve the directory (e.g., `python3 -m http.server`)
-          3. Connect to an already-running `agent serve` instance
+          1. Extract the tar.gz into an empty directory
+          2. In that directory run `python3 -m http.server --bind 127.0.0.1 8000`
+          3. Open http://127.0.0.1:8000/ in a browser with access to the Flutter CDN
 
           ### Requirements
           - macOS 12.0+ (Monterey) or Linux with GTK3
-          - The agent binary is bundled in the macOS DMG
           NOTES
           )" \
             --prerelease \
