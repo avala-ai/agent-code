@@ -33,7 +33,8 @@ jobs:
 
       - name: Build Flutter web (WASM)
         working-directory: client
-        run: flutter build web --wasm
+        # Serve the renderer locally so browser tests can boot without CDN access.
+        run: flutter build web --wasm --no-web-resources-cdn
 
       - name: Start WASM server
         working-directory: client/build/web
