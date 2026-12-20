@@ -27,9 +27,10 @@ Future<AgentInstance> startTestAgent({required bool allowDate}) async {
     throw StateError('Missing test provider credential');
   }
 
-  final dir = await Directory.systemTemp.createTemp('agent_e2e_');
-  addTearDown(() => dir.delete(recursive: true));
-  final home = dir.path;
+  final temp = await Directory.systemTemp.createTemp('agent_e2e_');
+  addTearDown(() => temp.delete(recursive: true));
+  final home = await temp.resolveSymbolicLinks();
+  await _checkAncestors(Directory(home));
   await Directory('$home/.agent').create();
   // Config::load searches ancestors independently for each of these files.
   await File('$home/.agent/settings.toml').writeAsString(_settings(allowDate));
@@ -45,7 +46,7 @@ Future<AgentInstance> startTestAgent({required bool allowDate}) async {
       'XDG_CACHE_HOME': '$home/.cache',
       'XDG_DATA_HOME': '$home/.local/share',
       'TMPDIR': home,
-      'GIT_CEILING_DIRECTORIES': dir.parent.path,
+      'GIT_CEILING_DIRECTORIES': Directory(home).parent.path,
       'TOKIO_WORKER_THREADS': '2',
       'PATH': '/usr/bin:/bin',
       'LC_ALL': 'C',
@@ -66,6 +67,23 @@ Future<AgentInstance> startTestAgent({required bool allowDate}) async {
     }
   });
   return _startup(process, home);
+}
+
+// memory::hierarchical_project_files walks to the nearest .git marker itself,
+// independently of Git's ceiling. Without one it reads only the new directory.
+// Reject both normal checkouts and worktree files on the resolved TMPDIR path.
+Future<void> _checkAncestors(Directory dir) async {
+  while (true) {
+    final marker =
+        await FileSystemEntity.type('${dir.path}/.git', followLinks: false);
+    if (marker != FileSystemEntityType.notFound) {
+      throw StateError(
+          'Set TMPDIR outside any Git checkout for agent E2E tests');
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) return;
+    dir = parent;
+  }
 }
 
 // Default deny covers mutations. Tool::check_permissions requires explicit
