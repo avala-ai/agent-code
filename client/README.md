@@ -17,7 +17,7 @@ Use the standalone Rust CLI for agent sessions. The desktop launcher is incompat
 
 - Flutter **3.50.3** with Dart **3.14.3**. Local FVM and Flutter CI jobs read `.fvmrc`.
 - State management: `flutter_bloc` (`SessionBloc` in `lib/`)
-- Markdown rendering: `flutter_markdown`
+- Markdown rendering: `flutter_markdown_plus`
 - Local package dependency: `agent_code_client` (`../packages/agent_code_client`) — handles transport to the engine and abstracts native vs. web execution
 
 See `pubspec.yaml` for the full dependency list.

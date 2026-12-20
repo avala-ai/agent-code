@@ -185,7 +185,7 @@ void main() {
     blocTest<ChatBloc, ChatState>(
       'status lands in state after the turn ends',
       build: () {
-        when(() => mockWs.getStatus()).thenAnswer((_) async => StatusResponse(
+        when(() => mockWs.getStatus()).thenAnswer((_) async => const StatusResponse(
               sessionId: 's1',
               model: 'test',
               cwd: '/tmp',
