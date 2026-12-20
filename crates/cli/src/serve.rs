@@ -15,8 +15,8 @@
 //! # Usage
 //!
 //! ```bash
-//! agent serve                    # Start on default port 4096
-//! agent serve --port 8080        # Custom port
+//! agent --serve                    # Start on default port 4096
+//! agent --serve --port 8080        # Custom port
 //! ```
 //!
 //! Then interact via HTTP:
@@ -211,25 +211,45 @@ pub struct MessageEntry {
 /// for brief string appends — no async work under the lock.
 struct SseBroadcastSink {
     tx: tokio::sync::broadcast::Sender<SseEvent>,
+    websocket: Option<Arc<tokio::sync::mpsc::UnboundedSender<String>>>,
     text: std::sync::Mutex<String>,
     tools: std::sync::Mutex<Vec<String>>,
 }
 
 impl SseBroadcastSink {
-    fn new() -> (Self, tokio::sync::broadcast::Receiver<SseEvent>) {
-        let (tx, rx) = tokio::sync::broadcast::channel(256);
-        (
-            Self {
-                tx,
-                text: std::sync::Mutex::new(String::new()),
-                tools: std::sync::Mutex::new(Vec::new()),
-            },
-            rx,
-        )
+    fn new(websocket: Option<Arc<tokio::sync::mpsc::UnboundedSender<String>>>) -> Self {
+        let (tx, _) = tokio::sync::broadcast::channel(256);
+        Self {
+            tx,
+            websocket,
+            text: std::sync::Mutex::new(String::new()),
+            tools: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
-    /// Send an event, ignoring errors (no subscribers is fine).
     fn send(&self, event: SseEvent) {
+        // Queue notifications on the same FIFO as the reply. A detached
+        // broadcast subscriber can lag or be aborted before forwarding Done.
+        if let Some(out) = &self.websocket {
+            let method_name = match &event {
+                SseEvent::TextDelta { .. } => "events/text_delta",
+                SseEvent::ToolStart { .. } => "events/tool_start",
+                SseEvent::ToolResult { .. } => "events/tool_result",
+                SseEvent::Thinking { .. } => "events/thinking",
+                SseEvent::TurnComplete { .. } => "events/turn_complete",
+                SseEvent::Usage { .. } => "events/usage",
+                SseEvent::Error { .. } => "events/error",
+                SseEvent::Compact { .. } => "events/compact",
+                SseEvent::Warning { .. } => "events/warning",
+                SseEvent::Done { .. } => "events/done",
+            };
+            let notification = serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": method_name,
+                "params": event,
+            });
+            let _ = out.send(notification.to_string());
+        }
         let _ = self.tx.send(event);
     }
 }
@@ -338,7 +358,7 @@ pub async fn run_server(engine: QueryEngine, port: u16) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let actual_port = listener.local_addr()?.port();
 
-    // Write lock file with actual port and auth token.
+    // Discovery metadata goes in the bridge file. Keep the credential on stderr.
     let lock_file = agent_code_lib::services::bridge::write_lock_file(actual_port, &cwd).ok();
 
     eprintln!("agent-code server listening on http://127.0.0.1:{actual_port}");
@@ -375,8 +395,7 @@ async fn handle_message(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<MessageRequest>,
 ) -> Result<Json<MessageResponse>, (StatusCode, String)> {
-    let (sink, _rx) = SseBroadcastSink::new();
-    let sink = Arc::new(sink);
+    let sink = SseBroadcastSink::new(None);
 
     // Publish the broadcast sender so SSE clients can subscribe.
     {
@@ -384,7 +403,7 @@ async fn handle_message(
         *event_tx = Some(sink.tx.clone());
     }
 
-    let sink_ref: &dyn StreamSink = &*sink;
+    let sink_ref: &dyn StreamSink = &sink;
 
     let mut engine = state.engine.lock().await;
 
@@ -705,8 +724,7 @@ async fn handle_ws_request(
                 .unwrap_or("")
                 .to_string();
 
-            let (sink, _rx) = SseBroadcastSink::new();
-            let sink = Arc::new(sink);
+            let sink = SseBroadcastSink::new(Some(out_tx));
 
             // Publish broadcast sender for SSE clients too.
             {
@@ -714,35 +732,7 @@ async fn handle_ws_request(
                 *event_tx = Some(sink.tx.clone());
             }
 
-            // Forward broadcast events to WebSocket as JSON-RPC notifications.
-            let out_tx_clone = Arc::clone(&out_tx);
-            let mut rx = sink.tx.subscribe();
-            let forward_task = tokio::spawn(async move {
-                while let Ok(event) = rx.recv().await {
-                    let method_name = match &event {
-                        SseEvent::TextDelta { .. } => "events/text_delta",
-                        SseEvent::ToolStart { .. } => "events/tool_start",
-                        SseEvent::ToolResult { .. } => "events/tool_result",
-                        SseEvent::Thinking { .. } => "events/thinking",
-                        SseEvent::TurnComplete { .. } => "events/turn_complete",
-                        SseEvent::Usage { .. } => "events/usage",
-                        SseEvent::Error { .. } => "events/error",
-                        SseEvent::Compact { .. } => "events/compact",
-                        SseEvent::Warning { .. } => "events/warning",
-                        SseEvent::Done { .. } => "events/done",
-                    };
-                    let notification = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "method": method_name,
-                        "params": event,
-                    });
-                    if out_tx_clone.send(notification.to_string()).is_err() {
-                        break;
-                    }
-                }
-            });
-
-            let sink_ref: &dyn StreamSink = &*sink;
+            let sink_ref: &dyn StreamSink = &sink;
             let mut engine = state.engine.lock().await;
             let _ = engine.run_turn_with_sink(&content, sink_ref).await;
 
@@ -762,8 +752,6 @@ async fn handle_ws_request(
                 let mut event_tx = state.event_tx.write().await;
                 *event_tx = None;
             }
-
-            forward_task.abort();
 
             serde_json::json!({
                 "response": response_text,
@@ -846,6 +834,102 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The client E2E stream contract requires one final events/done. ChatBloc
+    /// stops its streaming indicator when it receives that notification.
+    /// A current-thread runtime exposes any dependency on a forwarding task
+    /// being scheduled before the handler returns.
+    #[tokio::test]
+    async fn websocket_turn_queues_deltas_and_done_before_the_reply() {
+        use agent_code_lib::config::Config;
+        use agent_code_lib::llm::message::{ContentBlock, StopReason, Usage};
+        use agent_code_lib::llm::provider::{Provider, ProviderError, ProviderRequest};
+        use agent_code_lib::llm::stream::StreamEvent;
+        use agent_code_lib::output_styles::AgentKind;
+        use agent_code_lib::permissions::PermissionChecker;
+        use agent_code_lib::query::QueryEngineConfig;
+        use agent_code_lib::state::AppState;
+        use agent_code_lib::tools::registry::ToolRegistry;
+        use tokio::sync::mpsc;
+
+        struct ImmediateReply;
+        #[async_trait::async_trait]
+        impl Provider for ImmediateReply {
+            fn name(&self) -> &str {
+                "fixture"
+            }
+
+            async fn stream(
+                &self,
+                _: &ProviderRequest,
+            ) -> Result<mpsc::Receiver<StreamEvent>, ProviderError> {
+                let (tx, rx) = mpsc::channel(3);
+                tx.try_send(StreamEvent::TextDelta("hello".into())).unwrap();
+                tx.try_send(StreamEvent::ContentBlockComplete(ContentBlock::Text {
+                    text: "hello".into(),
+                }))
+                .unwrap();
+                tx.try_send(StreamEvent::Done {
+                    usage: Usage::default(),
+                    stop_reason: Some(StopReason::EndTurn),
+                })
+                .unwrap();
+                Ok(rx)
+            }
+        }
+
+        let work_dir = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        config.features.extract_memories = false;
+        let permissions = PermissionChecker::from_config(&config.permissions);
+        let mut app = AppState::new(config);
+        app.cwd = work_dir.path().display().to_string();
+        let engine = QueryEngine::new(
+            Arc::new(ImmediateReply),
+            ToolRegistry::default_tools(),
+            permissions,
+            app,
+            QueryEngineConfig {
+                max_turns: Some(1),
+                verbose: false,
+                unattended: true,
+                agent_kind: AgentKind::Main,
+            },
+        );
+        let state = Arc::new(ServerState {
+            engine: TokioMutex::new(engine),
+            event_tx: tokio::sync::RwLock::new(None),
+            auth_token: Uuid::new_v4().to_string(),
+            permission_requests: TokioMutex::new(HashMap::new()),
+        });
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let reply = handle_ws_request(
+            &state,
+            "message",
+            &serde_json::json!({"content": "hello"}),
+            Arc::new(tx),
+        )
+        .await;
+        let events: Vec<serde_json::Value> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|raw| serde_json::from_str(&raw).unwrap())
+            .collect();
+        assert_eq!(reply["response"], "hello");
+        assert!(
+            events
+                .iter()
+                .any(|e| e["method"] == "events/text_delta" && e["params"]["text"] == "hello")
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e["method"] == "events/done")
+                .count(),
+            1
+        );
+        let last = events.last().unwrap();
+        assert_eq!(last["method"], "events/done");
+        assert_eq!(last["params"]["response"], reply["response"]);
+    }
 
     /// The stream contract: clients render tool cards from these fields, so
     /// `tool_start` must carry the input and `tool_result` the output.
