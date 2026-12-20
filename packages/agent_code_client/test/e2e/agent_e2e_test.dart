@@ -2,297 +2,143 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:agent_code_client/models/agent_instance.dart';
 import 'package:agent_code_client/models/json_rpc.dart';
 import 'package:agent_code_client/services/ws_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
-/// E2E tests that spawn a real agent binary, connect via WebSocket,
-/// and send prompts through OpenRouter to verify the full pipeline.
-///
-/// Requirements:
-///   - `agent` binary built and in PATH (or set AGENT_BINARY_PATH)
-///   - OPENROUTER_API_KEY env var set
-///
-/// Run: dart test --tags e2e test/e2e/
-/// Skip: dart test --exclude-tags e2e (default)
+import 'agent_fixture.dart';
+
+const _shortWait = Duration(seconds: 5);
+
+/// Run with AGENT_BINARY_PATH and OPENROUTER_API_KEY as in client-e2e.yml.
+/// The shared client exercises the real CLI's authenticated WebSocket API.
 void main() {
-  final apiKey = Platform.environment['OPENROUTER_API_KEY'];
-  final agentBinary = _findAgentBinary();
-
   group('Agent E2E', () {
-    Process? agentProcess;
-    AgentInstance? instance;
-    WsClient? ws;
+    test('health endpoint responds', () async {
+      final instance = await startTestAgent(allowDate: false);
+      final client = http.Client();
+      addTearDown(client.close);
+      final response = await client
+          .get(Uri.parse('http://127.0.0.1:${instance.port}/health'))
+          .timeout(_shortWait);
+      expect(response.statusCode, 200);
+      expect(response.body, 'ok');
+    });
 
-    setUp(() async {
-      if (apiKey == null || apiKey.isEmpty || agentBinary == null) return;
-      // Type system narrows after the null check above.
-      final binary = agentBinary;
-      final key = apiKey;
+    test('status returns session info', () async {
+      final ws = await _connect();
+      final status = await ws.getStatus().timeout(_shortWait);
+      expect(status.sessionId, isNotEmpty);
+      expect(status.version, isNotEmpty);
+      expect(status.turnCount, 0);
+      expect(status.costUsd, 0.0);
+    });
 
-      // Create a temp directory for the agent to work in.
-      final workDir = await Directory.systemTemp.createTemp('agent_e2e_');
-
-      // Spawn the agent with OpenRouter.
-      agentProcess = await Process.start(
-        binary,
-        ['serve', '--port', '0', '-C', workDir.path],
-        environment: {
-          'OPENROUTER_API_KEY': key,
-          'AGENT_CODE_PROVIDER': 'openrouter',
-          'AGENT_CODE_MODEL': 'meta-llama/llama-3.3-70b-instruct',
-          ...Platform.environment,
-        },
+    test('send message and receive streaming events', () async {
+      final ws = await _connect();
+      final (result, events) = await _turn(ws, 'Say exactly: hello world');
+      expect(result['turn_count'], 1);
+      expect(
+        events.map((event) => event.method),
+        containsAllInOrder(['events/text_delta', 'events/done']),
       );
-
-      // Wait for lockfile.
-      instance = await _waitForLockfile(agentProcess!.pid);
-
-      // Connect WebSocket.
-      ws = WsClient();
-      await ws!.connect(instance!.port, instance!.token);
     });
 
-    tearDown(() async {
-      if (apiKey == null || agentBinary == null) return;
-      await ws?.dispose();
-      if (agentProcess != null) {
-        agentProcess!.kill();
-        await agentProcess!.exitCode;
-        final lockfile = _lockfilePath(agentProcess!.pid);
-        if (File(lockfile).existsSync()) File(lockfile).deleteSync();
-      }
+    test('send message that triggers a tool call', () async {
+      final ws = await _connect(allowDate: true);
+      final start = DateTime.now().toUtc();
+      final (result, events) = await _turn(
+        ws,
+        'Use Bash exactly once with only {"command":"date"}. '
+        'Report the current date from its output.',
+      );
+      // serve.rs::SseEvent exposes the input, success flag and real stdout.
+      expect(result['tools_used'], ['Bash']);
+      expect(
+        events.map((event) => event.method),
+        containsAllInOrder([
+          'events/tool_start',
+          'events/tool_result',
+          'events/done',
+        ]),
+      );
+      final call = events.singleWhere((e) => e.method == 'events/tool_start');
+      expect(call.params['name'], 'Bash');
+      expect(call.params['input'], {'command': 'date'});
+      final output =
+          events.singleWhere((e) => e.method == 'events/tool_result');
+      expect(output.params['name'], 'Bash');
+      expect(output.params['is_error'], isFalse);
+      // LC_ALL=C and TZ=UTC produce the asctime form plus a UTC zone.
+      final text = (output.params['content'] as String).trim();
+      expect(text, contains(' UTC '));
+      final date = HttpDate.parse(text.replaceFirst(' UTC ', ' '));
+      expect(
+          date.isBefore(start.subtract(const Duration(seconds: 1))), isFalse);
+      expect(date.isAfter(DateTime.now().toUtc()), isFalse);
     });
 
-    test(
-      'health endpoint responds',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
+    test('multiple turns maintain conversation context', () async {
+      final ws = await _connect();
+      await _turn(ws, 'Remember: the secret code is ALPHA-7.');
+      final (result, _) = await _turn(
+        ws,
+        'What is the secret code I told you? Reply with just the code.',
+      );
+      expect(result['response'], matches(RegExp(r'\bALPHA-7\b')));
+      expect(result['turn_count'], 2);
+    });
 
-        final client = http.Client();
-        try {
-          final resp = await client.get(
-            Uri.parse('http://127.0.0.1:${instance!.port}/health'),
-          );
-          expect(resp.statusCode, 200);
-          expect(resp.body, 'ok');
-        } finally {
-          client.close();
-        }
-      },
-      timeout: const Timeout(Duration(seconds: 15)),
-    );
+    test('status updates after a turn', () async {
+      final ws = await _connect();
+      await _turn(ws, 'Say hi.');
+      final status = await ws.getStatus().timeout(_shortWait);
+      expect(status.turnCount, 1);
+      expect(status.costUsd, greaterThan(0));
+      expect(status.messageCount, greaterThan(0));
+    });
+  },
+      skip: Platform.environment.containsKey('AGENT_BINARY_PATH')
+          ? false
+          : 'Set AGENT_BINARY_PATH to run the agent E2E suite',
+      timeout: const Timeout(Duration(seconds: 120)));
+}
 
-    test(
-      'status returns session info',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
+Future<WsClient> _connect({bool allowDate = false}) async {
+  final instance = await startTestAgent(allowDate: allowDate);
+  final ws = WsClient();
+  addTearDown(() => ws.dispose().timeout(_shortWait));
+  await ws.connect(instance.port, instance.token).timeout(_shortWait);
+  return ws;
+}
 
-        final status = await ws!.getStatus();
-        expect(status.sessionId, isNotEmpty);
-        expect(status.version, isNotEmpty);
-        expect(status.turnCount, 0);
-        expect(status.costUsd, 0.0);
-      },
-      timeout: const Timeout(Duration(seconds: 15)),
-    );
-
-    test(
-      'send message and receive streaming events',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
-
-        // Collect events.
-        final events = <JsonRpcNotification>[];
-        final doneFuture = Completer<void>();
-
-        final sub = ws!.notifications.listen((event) {
-          events.add(event);
-          if (event.method == 'events/done') {
-            doneFuture.complete();
-          }
-        });
-
-        // Send a simple prompt that doesn't require tools.
-        final response = await ws!.sendMessage('Say exactly: hello world');
-
-        // Wait for the done event (or timeout).
-        await doneFuture.future.timeout(
-          const Duration(seconds: 30),
-          onTimeout: () {
-            // May have already received done via the response.
-          },
-        );
-
-        await sub.cancel();
-
-        // Verify response.
-        expect(response.error, isNull);
-        expect(response.result, isNotNull);
-        expect(response.result!['response'], isNotEmpty);
-        expect(response.result!['turn_count'], greaterThan(0));
-
-        // Verify we received streaming events.
-        final textDeltas =
-            events.where((e) => e.method == 'events/text_delta').toList();
-        expect(textDeltas, isNotEmpty, reason: 'Should receive text_delta events');
-
-        final doneEvents =
-            events.where((e) => e.method == 'events/done').toList();
-        expect(doneEvents, hasLength(1), reason: 'Should receive exactly one done event');
-      },
-      timeout: const Timeout(Duration(seconds: 60)),
-    );
-
-    test(
-      'send message that triggers a tool call',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
-
-        final events = <JsonRpcNotification>[];
-        final doneFuture = Completer<void>();
-
-        final sub = ws!.notifications.listen((event) {
-          events.add(event);
-          if (event.method == 'events/done') {
-            if (!doneFuture.isCompleted) doneFuture.complete();
-          }
-        });
-
-        // Ask something that will use the Bash tool.
-        final response = await ws!.sendMessage('What is the current date? Use the bash tool to run "date".');
-
-        await doneFuture.future.timeout(
-          const Duration(seconds: 45),
-          onTimeout: () {},
-        );
-
-        await sub.cancel();
-
-        // Should have tool events.
-        final toolStarts =
-            events.where((e) => e.method == 'events/tool_start').toList();
-        final toolResults =
-            events.where((e) => e.method == 'events/tool_result').toList();
-
-        expect(toolStarts, isNotEmpty,
-            reason: 'Should use at least one tool');
-        expect(toolResults, isNotEmpty,
-            reason: 'Tools should produce results');
-
-        // Response should contain the date.
-        expect(response.result, isNotNull);
-      },
-      timeout: const Timeout(Duration(seconds: 90)),
-    );
-
-    test(
-      'multiple turns maintain conversation context',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
-
-        // Turn 1: establish a fact.
-        await ws!.sendMessage('Remember: the secret code is ALPHA-7.');
-
-        // Turn 2: ask about it.
-        final response = await ws!.sendMessage('What is the secret code I told you?');
-
-        expect(response.result, isNotNull);
-        final text = response.result!['response'] as String;
-        expect(text.toLowerCase(), contains('alpha'));
-        expect(response.result!['turn_count'], 2);
-      },
-      timeout: const Timeout(Duration(seconds: 90)),
-    );
-
-    test(
-      'status updates after a turn',
-      () async {
-        if (apiKey == null || agentBinary == null) {
-          markTestSkipped('OPENROUTER_API_KEY not set or agent binary not found');
-          return;
-        }
-
-        await ws!.sendMessage('Say hi.');
-
-        final status = await ws!.getStatus();
-        expect(status.turnCount, 1);
-        expect(status.costUsd, greaterThan(0));
-        expect(status.messageCount, greaterThan(0));
-      },
-      timeout: const Timeout(Duration(seconds: 60)),
-    );
+// ChatBloc completes streaming on events/done. Require one matching final
+// notification for every RPC, including both turns of the recall scenario.
+Future<(Map<String, dynamic>, List<JsonRpcNotification>)> _turn(
+  WsClient ws,
+  String prompt,
+) async {
+  final events = <JsonRpcNotification>[];
+  final done = Completer<void>();
+  final sub = ws.notifications.listen((event) {
+    events.add(event);
+    if (event.method == 'events/done' && !done.isCompleted) done.complete();
   });
-}
-
-/// Find the agent binary.
-String? _findAgentBinary() {
-  // Check env var first.
-  final envPath = Platform.environment['AGENT_BINARY_PATH'];
-  if (envPath != null && File(envPath).existsSync()) return envPath;
-
-  // Check common locations.
-  final candidates = [
-    '${Platform.environment['HOME']}/.cargo/bin/agent',
-    '/usr/local/bin/agent',
-    '/opt/homebrew/bin/agent',
-    // Relative to repo root (for CI after cargo build).
-    'target/release/agent',
-    'target/debug/agent',
-  ];
-
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-
-  // Check PATH via `which`.
   try {
-    final result = Process.runSync('which', ['agent']);
-    if (result.exitCode == 0) {
-      return result.stdout.toString().trim();
-    }
-  } catch (_) {}
-
-  return null;
-}
-
-/// Wait for the agent's lockfile to appear and parse it.
-Future<AgentInstance> _waitForLockfile(int pid) async {
-  final path = _lockfilePath(pid);
-
-  for (var i = 0; i < 100; i++) {
-    await Future.delayed(const Duration(milliseconds: 100));
-    final file = File(path);
-    if (file.existsSync()) {
-      try {
-        return AgentInstance.fromJson(file.readAsStringSync());
-      } catch (_) {
-        // Not fully written yet.
-      }
-    }
+    final response =
+        await ws.sendMessage(prompt).timeout(const Duration(seconds: 50));
+    expect(response.error, isNull);
+    final result = response.result!;
+    await done.future.timeout(_shortWait);
+    final methods = events.map((e) => e.method);
+    expect(methods, isNot(contains('events/error')));
+    expect(methods.where((m) => m == 'events/done'), hasLength(1));
+    expect(methods.last, 'events/done');
+    expect(result['response'], isNotEmpty);
+    expect(events.last.params['response'], result['response']);
+    return (result, events);
+  } finally {
+    await sub.cancel();
   }
-
-  throw StateError('Agent lockfile not created within 10 seconds');
-}
-
-String _lockfilePath(int pid) {
-  final home = Platform.environment['HOME'] ?? '';
-  return '$home/.cache/agent-code/bridge/$pid.lock';
 }

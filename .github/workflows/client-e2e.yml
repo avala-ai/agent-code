@@ -36,5 +36,12 @@ jobs:
         working-directory: packages/agent_code_client
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AGENT_CODE_API_BASE_URL: https://openrouter.ai/api/v1
+          # Same tool-capable, priced fixture as release-e2e.yml.
+          AGENT_CODE_MODEL: deepseek/deepseek-v4-flash
           AGENT_BINARY_PATH: ${{ github.workspace }}/target/release/agent
-        run: dart test --tags e2e --timeout 120s
+        run: |
+          test -f "$AGENT_BINARY_PATH"
+          test -x "$AGENT_BINARY_PATH"
+          test -n "$OPENROUTER_API_KEY"
+          dart test --tags e2e --timeout 120s
