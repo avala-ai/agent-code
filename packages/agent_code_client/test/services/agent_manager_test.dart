@@ -3,6 +3,13 @@ import 'dart:io';
 import 'package:agent_code_client/services/agent_manager.dart';
 import 'package:test/test.dart';
 
+// A missing bundled path normally falls back to system installations.
+// Exercise the spawn failure without ever starting an installed agent.
+class _MissingAgentManager extends AgentManager {
+  @override
+  String? findBinary({String? bundledPath}) => null;
+}
+
 void main() {
   group('AgentManager', () {
     late AgentManager manager;
@@ -51,9 +58,8 @@ void main() {
 
     group('spawn', () {
       test('throws when binary not found', () async {
-        // Override with nonexistent bundled path and clear PATH-based lookup
-        expect(
-          () => manager.spawn('/tmp', bundledPath: '/nonexistent/agent'),
+        await expectLater(
+          _MissingAgentManager().spawn(Directory.systemTemp.path),
           throwsA(isA<AgentManagerException>()),
         );
       });
