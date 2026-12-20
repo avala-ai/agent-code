@@ -63,7 +63,7 @@ void main() {
     });
 
     test('copyWith clearPermission', () {
-      final state = ChatState(
+      const state = ChatState(
         pendingPermission: PermissionRequest(
           requestId: 1,
           toolName: 'Bash',

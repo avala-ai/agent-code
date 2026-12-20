@@ -37,7 +37,7 @@ void main() {
       final ws = _ws();
 
       final bloc = registry.of('s1', ws);
-      bloc.add(NotificationReceived(const JsonRpcNotification(
+      bloc.add(const NotificationReceived(JsonRpcNotification(
         method: 'events/text_delta',
         params: {'text': 'partial reply'},
       )));

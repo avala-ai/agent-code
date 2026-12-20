@@ -32,7 +32,7 @@ void main() {
                   'tools_used': <String>[],
                   'cost_usd': 0.001,
                 }));
-        when(() => mockWs.getStatus()).thenAnswer((_) async => StatusResponse(
+        when(() => mockWs.getStatus()).thenAnswer((_) async => const StatusResponse(
               sessionId: 's1',
               model: 'test',
               cwd: '/tmp',
@@ -61,8 +61,8 @@ void main() {
         messages: [ChatMessage.user('hi'), ChatMessage.assistant()],
         streaming: true,
       ),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/text_delta',
           params: {'text': 'hello'},
         ),
@@ -79,8 +79,8 @@ void main() {
         messages: [ChatMessage.user('hi'), ChatMessage.assistant()],
         streaming: true,
       ),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/tool_start',
           params: {'name': 'Bash'},
         ),
@@ -100,8 +100,8 @@ void main() {
         final msg = ChatMessage.assistant().addToolCall(ToolCall(name: 'Bash'));
         return ChatState(messages: [msg], streaming: true);
       },
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/tool_result',
           params: {'name': 'Bash', 'is_error': false},
         ),
@@ -119,8 +119,8 @@ void main() {
         final msg = ChatMessage.assistant().addToolCall(ToolCall(name: 'Bash'));
         return ChatState(messages: [msg], streaming: true);
       },
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/tool_result',
           params: {'name': 'Bash', 'is_error': true},
         ),
@@ -138,8 +138,8 @@ void main() {
         messages: [ChatMessage.assistant()],
         streaming: true,
       ),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/thinking',
           params: {'text': 'reasoning...'},
         ),
@@ -156,8 +156,8 @@ void main() {
         messages: [ChatMessage.assistant()],
         streaming: true,
       ),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(method: 'events/done', params: {}),
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(method: 'events/done', params: {}),
       )),
       verify: (bloc) {
         expect(bloc.state.streaming, isFalse);
@@ -171,8 +171,8 @@ void main() {
         messages: [ChatMessage.assistant()],
         streaming: true,
       ),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/error',
           params: {'message': 'something broke'},
         ),
@@ -185,8 +185,8 @@ void main() {
     blocTest<ChatBloc, ChatState>(
       'handles error notification — creates assistant message if none exists',
       build: () => ChatBloc(wsClient: mockWs),
-      act: (bloc) => bloc.add(NotificationReceived(
-        const JsonRpcNotification(
+      act: (bloc) => bloc.add(const NotificationReceived(
+        JsonRpcNotification(
           method: 'events/error',
           params: {'message': 'fail'},
         ),
@@ -201,8 +201,8 @@ void main() {
     blocTest<ChatBloc, ChatState>(
       'handles PermissionRequestReceived',
       build: () => ChatBloc(wsClient: mockWs),
-      act: (bloc) => bloc.add(PermissionRequestReceived(
-        const JsonRpcRequest(
+      act: (bloc) => bloc.add(const PermissionRequestReceived(
+        JsonRpcRequest(
           id: 42,
           method: 'ask_permission',
           params: {'tool': 'Bash', 'input': 'rm -rf /'},
@@ -222,8 +222,8 @@ void main() {
         when(() => mockWs.respondPermission(any(), any())).thenReturn(null);
         return ChatBloc(wsClient: mockWs);
       },
-      seed: () => ChatState(
-        pendingPermission: const PermissionRequest(
+      seed: () => const ChatState(
+        pendingPermission: PermissionRequest(
           requestId: 42,
           toolName: 'Bash',
           inputPreview: 'ls',

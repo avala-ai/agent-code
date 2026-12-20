@@ -12,5 +12,5 @@ test('capture client shell screenshot', async ({ page }) => {
     { timeout: 25_000 },
   );
   await page.waitForTimeout(2_000); // let the first frame paint
-  await page.screenshot({ path: 'artifacts/client-shell.png' });
+  await page.screenshot({ path: 'screenshots/client-shell.png' });
 });

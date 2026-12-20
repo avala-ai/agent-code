@@ -1,5 +1,5 @@
 import 'package:agent_code_client/agent_code_client.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class StatusBar extends StatelessWidget {
   final StatusResponse? status;

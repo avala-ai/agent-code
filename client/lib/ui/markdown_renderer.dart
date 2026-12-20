@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import 'streaming_markdown.dart';
 
@@ -25,8 +25,14 @@ class MarkdownRenderer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final styleSheet = _styleSheetFor(Theme.of(context));
+    // flutter_markdown_plus still reads Flutter's legacy Material theme and
+    // localizations when computing its default heading, link and list styles.
+    return MaterialUiCompatibilityBridge(
+      child: _buildContent(_styleSheetFor(Theme.of(context))),
+    );
+  }
 
+  Widget _buildContent(MarkdownStyleSheet styleSheet) {
     if (!streaming || content.length < kSegmentQuantum) {
       return _body(content, styleSheet);
     }

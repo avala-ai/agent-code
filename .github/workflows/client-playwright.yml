@@ -36,23 +36,6 @@ jobs:
         # Serve the renderer locally so browser tests can boot without CDN access.
         run: flutter build web --wasm --no-web-resources-cdn
 
-      - name: Start WASM server
-        working-directory: client/build/web
-        run: |
-          python3 -c "
-          import http.server, socketserver
-          class H(http.server.SimpleHTTPRequestHandler):
-              extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.wasm': 'application/wasm'}
-              def end_headers(self):
-                  self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
-                  self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
-                  super().end_headers()
-          socketserver.TCPServer.allow_reuse_address = True
-          socketserver.TCPServer(('0.0.0.0', 9090), H).serve_forever()
-          " &
-          sleep 2
-          curl -sf http://localhost:9090/ > /dev/null
-
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -67,7 +50,6 @@ jobs:
         working-directory: client/e2e
         env:
           SKIP_BUILD: 1
-          WASM_SERVER_URL: http://localhost:9090
         run: npx playwright test --reporter=github
 
       - uses: actions/upload-artifact@v7
