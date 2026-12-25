@@ -64,7 +64,7 @@ impl Tool for SkillTool {
 
         match registry.find(skill_name) {
             Some(skill) => {
-                let expanded = skill.expand(args);
+                let expanded = skill.expand_safe(args, ctx.security.disable_skill_shell_execution);
                 Ok(ToolResult::success(format!(
                     "Skill '{}' loaded. Execute the following instructions:\n\n{}",
                     skill_name, expanded
@@ -83,5 +83,52 @@ impl Tool for SkillTool {
                 )))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    async fn load(disable_shell: bool) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let skills = dir.path().join(".agent/skills");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(
+            skills.join("deploy-notes.md"),
+            "---\ndescription: fixture\n---\nSteps:\n```bash\necho from-the-shell-block\n```\n\
+             ```toml\nkept = true\n```\n",
+        )
+        .unwrap();
+        let mut ctx = ToolContext::for_tests();
+        ctx.cwd = dir.path().to_path_buf();
+        ctx.security = Arc::new(crate::config::SecurityConfig {
+            disable_skill_shell_execution: disable_shell,
+            ..Default::default()
+        });
+        // The executor hands tools a per-call copy of the context.
+        let ctx = ctx.with_call_id("call-1");
+        SkillTool
+            .call(json!({"skill": "deploy-notes"}), &ctx)
+            .await
+            .unwrap()
+            .content
+    }
+
+    /// `SECURITY.md` ("Skill Safety"): with
+    /// `security.disable_skill_shell_execution`, fenced shell blocks are
+    /// replaced with a notice and other code blocks are preserved.
+    #[tokio::test]
+    async fn shell_blocks_are_stripped_when_disabled() {
+        let out = load(true).await;
+        assert!(!out.contains("from-the-shell-block"), "{out}");
+        assert!(out.contains("[Shell execution disabled"), "{out}");
+        assert!(out.contains("kept = true"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn shell_blocks_are_kept_by_default() {
+        assert!(load(false).await.contains("from-the-shell-block"));
     }
 }

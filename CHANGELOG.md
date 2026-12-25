@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Fixed
+
+- **`security.disable_skill_shell_execution` now takes effect for every way a skill is loaded** — shell blocks are stripped when the model loads a skill through the `Skill` tool and when a skill runs as a slash command, not only in the TUI composer and workflows.
+
+### Changed
+
+- **Library:** `Skill::expand` is no longer public; use `Skill::expand_safe`, which takes the shell setting explicitly. `ToolContext` has a new `security` field.
 
 ## [0.31.1] - 2026-11-29
 

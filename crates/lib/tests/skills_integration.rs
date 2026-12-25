@@ -74,7 +74,7 @@ fn load_skill_from_temp_directory() {
     assert_eq!(skill.metadata.description.as_deref(), Some("A test skill"));
     assert!(skill.metadata.user_invocable);
 
-    let expanded = skill.expand(Some("main.rs"));
+    let expanded = skill.expand_safe(Some("main.rs"), false);
     assert!(expanded.contains("main.rs"));
 }
 
@@ -106,7 +106,7 @@ fn project_skill_overrides_bundled() {
 fn bundled_skill_batch_invokes_with_expected_prompt() {
     let registry = SkillRegistry::load_bundled_only();
     let skill = registry.find("batch").expect("batch should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("Resolve the target set"));
     assert!(body.contains("STOP for confirmation"));
     assert!(body.to_lowercase().contains("you're done"));
@@ -116,7 +116,7 @@ fn bundled_skill_batch_invokes_with_expected_prompt() {
 fn bundled_skill_loop_invokes_with_expected_prompt() {
     let registry = SkillRegistry::load_bundled_only();
     let skill = registry.find("loop").expect("loop should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("exit condition"));
     assert!(body.contains("ceiling"));
     assert!(body.to_lowercase().contains("prompt-only"));
@@ -128,7 +128,7 @@ fn bundled_skill_remember_invokes_with_expected_prompt() {
     let skill = registry
         .find("remember")
         .expect("remember should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("Classify the type"));
     assert!(body.contains("Pick the scope"));
     assert!(body.contains("STOP and confirm"));
@@ -140,7 +140,7 @@ fn bundled_skill_simplify_invokes_with_expected_prompt() {
     let skill = registry
         .find("simplify")
         .expect("simplify should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("Read the diff"));
     assert!(body.contains("dead weight"));
     assert!(body.contains("STOP for confirmation"));
@@ -150,7 +150,7 @@ fn bundled_skill_simplify_invokes_with_expected_prompt() {
 fn bundled_skill_stuck_invokes_with_expected_prompt() {
     let registry = SkillRegistry::load_bundled_only();
     let skill = registry.find("stuck").expect("stuck should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("Reconstruct what was tried"));
     assert!(body.contains("3 alternative approaches"));
     assert!(body.contains("not \"give up\""));
@@ -160,7 +160,7 @@ fn bundled_skill_stuck_invokes_with_expected_prompt() {
 fn bundled_skill_verify_invokes_with_expected_prompt() {
     let registry = SkillRegistry::load_bundled_only();
     let skill = registry.find("verify").expect("verify should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("State the claim"));
     assert!(body.contains("blast radius"));
     assert!(body.contains("does NOT auto-fix"));
@@ -172,7 +172,7 @@ fn bundled_skill_app_builder_invokes_with_expected_prompt() {
     let skill = registry
         .find("app-builder")
         .expect("app-builder should be bundled");
-    let body = skill.expand(None);
+    let body = skill.expand_safe(None, false);
     assert!(body.contains("Clarify the brief"));
     assert!(body.contains("Pick the stack"));
     assert!(body.to_lowercase().contains("prompt-only"));
