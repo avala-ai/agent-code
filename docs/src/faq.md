@@ -69,7 +69,7 @@ Create an `AGENTS.md` file in your project root with instructions, conventions, 
 
 ### Can it access the internet?
 
-Yes. The `WebFetch` and `WebSearch` tools allow the agent to fetch URLs and search the web. These go through the normal permission system.
+Yes. The `WebFetch` and `WebSearch` tools allow the agent to fetch URLs and search the web. These go through the normal permission system. `WebFetch` connects only to public addresses unless you set `web_fetch_allow_local = true` under `[security]`.
 
 ## Cost
 

@@ -5,14 +5,21 @@
 
 use async_trait::async_trait;
 use serde_json::json;
+use std::sync::Arc;
 use std::time::Duration;
 
+use self::address::AddressRule;
 use super::{Tool, ToolContext, ToolResult};
 use crate::error::ToolError;
 use crate::permissions::{PermissionChecker, PermissionDecision};
 
+mod address;
+
 /// Maximum content size to return (100KB).
 const MAX_CONTENT_SIZE: usize = 100_000;
+
+/// Redirects followed before giving up.
+const MAX_REDIRECTS: usize = 10;
 
 pub struct WebFetchTool;
 
@@ -89,19 +96,17 @@ impl Tool for WebFetchTool {
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidInput("'url' is required".into()))?;
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(60))
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .user_agent("agent-code/0.2")
-            .build()
+        let rule = AddressRule::from_settings(&ctx.security);
+        let url = reqwest::Url::parse(url)
+            .map_err(|e| ToolError::InvalidInput(format!("Invalid URL: {e}")))?;
+        rule.check_url(&url).map_err(refused)?;
+        let client = client(rule, address::system_resolver())
             .map_err(|e| ToolError::ExecutionFailed(format!("HTTP client error: {e}")))?;
 
         let start = std::time::Instant::now();
 
         let response = tokio::select! {
-            r = client.get(url).send() => {
-                r.map_err(|e| ToolError::ExecutionFailed(format!("Fetch failed: {e}")))?
-            }
+            r = client.get(url.clone()).send() => r.map_err(fetch_error)?,
             _ = ctx.cancel.cancelled() => {
                 return Err(ToolError::Cancelled);
             }
@@ -153,6 +158,56 @@ impl Tool for WebFetchTool {
             is_error: !status.is_success(),
         })
     }
+}
+
+/// An HTTP client that connects only where `rule` allows, on the first
+/// request and on every redirect.
+///
+/// Names are looked up by [`address::CheckedResolver`], and the client
+/// connects to the addresses it returns, so what was checked is what is
+/// connected to. An address written in the URL never reaches a resolver;
+/// `check_url` covers those.
+fn client(
+    rule: AddressRule,
+    resolver: Arc<dyn reqwest::dns::Resolve>,
+) -> reqwest::Result<reqwest::Client> {
+    let redirects = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() > MAX_REDIRECTS {
+            return attempt.error("too many redirects");
+        }
+        match rule.check_url(attempt.url()) {
+            Ok(()) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    });
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(redirects)
+        .user_agent("agent-code/0.2")
+        .dns_resolver(Arc::new(address::CheckedResolver::new(rule, resolver)));
+    if !rule.allows_proxy() {
+        // A proxy looks the name up itself, so the address could not be
+        // checked.
+        builder = builder.no_proxy();
+    }
+    builder.build()
+}
+
+fn refused(error: address::Refused) -> ToolError {
+    ToolError::PermissionDenied(error.to_string())
+}
+
+/// reqwest reports a failed lookup or redirect as a generic error with the
+/// reason further down the chain.
+fn fetch_error(error: reqwest::Error) -> ToolError {
+    let mut source = std::error::Error::source(&error);
+    while let Some(cause) = source {
+        if let Some(refusal) = cause.downcast_ref::<address::Refused>() {
+            return refused(refusal.clone());
+        }
+        source = cause.source();
+    }
+    ToolError::ExecutionFailed(format!("Fetch failed: {error}"))
 }
 
 /// Simple HTML tag stripping. Removes tags and decodes common entities.

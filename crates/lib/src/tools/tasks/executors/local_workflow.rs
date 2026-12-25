@@ -282,7 +282,7 @@ mod tests {
             source: PathBuf::from("test"),
         };
         assert_eq!(
-            skill.expand(Some("the widget")),
+            skill.expand_safe(Some("the widget"), false),
             "Do the thing with the widget."
         );
     }
