@@ -920,6 +920,7 @@ async fn async_main() -> anyhow::Result<()> {
             transport,
             name: name.clone(),
             env: entry.env.clone(),
+            env_allowlist: config.security.env_allowlist.clone(),
         };
 
         // Captured before the config moves into the client: durable

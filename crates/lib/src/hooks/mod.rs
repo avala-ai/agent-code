@@ -71,12 +71,16 @@ impl HookRegistry {
     ///
     /// `cancel`, when set, aborts the current hook wait (child is killed via
     /// `kill_on_drop`). Each hook is also bounded by [`DEFAULT_HOOK_TIMEOUT`].
+    ///
+    /// `env_allowlist` is `security.env_allowlist`; shell hooks inherit only
+    /// those variables when it is set, plus the `AGENT_CODE_HOOK_*` ones.
     pub async fn run_hooks(
         &self,
         event: &HookEvent,
         tool_name: Option<&str>,
         context: &serde_json::Value,
         cancel: Option<&CancellationToken>,
+        env_allowlist: &[String],
     ) -> Vec<HookResult> {
         let hooks = self.get_hooks(event, tool_name);
         let mut results = Vec::new();
@@ -103,7 +107,15 @@ impl HookRegistry {
             }
             let result = match &hook.action {
                 HookAction::Shell { command } => {
-                    run_shell_hook(command, &event_name, tool_name, &context_json, cancel).await
+                    run_shell_hook(
+                        command,
+                        &event_name,
+                        tool_name,
+                        &context_json,
+                        cancel,
+                        env_allowlist,
+                    )
+                    .await
                 }
                 HookAction::Http { url, method } => {
                     run_http_hook(url, method.as_deref(), context, cancel).await
@@ -132,10 +144,12 @@ async fn run_shell_hook(
     tool_name: Option<&str>,
     context_json: &str,
     cancel: Option<&CancellationToken>,
+    env_allowlist: &[String],
 ) -> HookResult {
     use tokio::io::AsyncWriteExt;
 
     let mut cmd = tokio::process::Command::new("bash");
+    crate::services::child_env::restrict(cmd.as_std_mut(), env_allowlist);
     cmd.arg("-c")
         .arg(command)
         .env("AGENT_CODE_HOOK_EVENT", event_name)
@@ -316,7 +330,7 @@ mod tests {
         reg.register(touch_file_hook(event.clone(), &path));
 
         let ctx = serde_json::json!({ "probe": true });
-        let results = reg.run_hooks(&event, None, &ctx, None).await;
+        let results = reg.run_hooks(&event, None, &ctx, None, &[]).await;
         assert_eq!(results.len(), 1, "exactly one hook should have fired");
         assert!(
             results[0].success,
@@ -403,7 +417,7 @@ mod tests {
             "summary": "done",
         });
         let results = reg
-            .run_hooks(&HookEvent::TaskCompleted, None, &ctx, None)
+            .run_hooks(&HookEvent::TaskCompleted, None, &ctx, None, &[])
             .await;
         assert!(results[0].success, "hook failed: {:?}", results[0].stderr);
         std::fs::read_to_string(&path).unwrap()
@@ -454,7 +468,7 @@ mod tests {
             },
         });
         let ctx = serde_json::json!({});
-        let fut = reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, None);
+        let fut = reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, None, &[]);
         // Drive virtual time past the default timeout.
         let result = tokio::time::timeout(DEFAULT_HOOK_TIMEOUT + Duration::from_secs(1), async {
             // Advance time while the hook runs.
@@ -477,7 +491,7 @@ mod tests {
                 // Real-time path: use a cancelled token to prove cancel works.
                 let token = CancellationToken::new();
                 token.cancel();
-                reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, Some(&token))
+                reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, Some(&token), &[])
                     .await
             }
         };
@@ -504,7 +518,7 @@ mod tests {
         let cancel = token.clone();
         let ctx = serde_json::json!({});
         let run = tokio::spawn(async move {
-            reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, Some(&cancel))
+            reg.run_hooks(&HookEvent::PreToolUse, None, &ctx, Some(&cancel), &[])
                 .await
         });
         tokio::time::sleep(Duration::from_millis(50)).await;

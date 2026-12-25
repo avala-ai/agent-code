@@ -670,7 +670,13 @@ impl QueryEngine {
             "cause": cause,
         });
         self.hooks
-            .run_hooks(&HookEvent::CwdChanged, None, &ctx, cancel)
+            .run_hooks(
+                &HookEvent::CwdChanged,
+                None,
+                &ctx,
+                cancel,
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -692,7 +698,13 @@ impl QueryEngine {
             "mcp_count": mcp_count,
         });
         self.hooks
-            .run_hooks(&HookEvent::ConfigChange, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::ConfigChange,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -713,7 +725,13 @@ impl QueryEngine {
             "is_error": is_error,
         });
         self.hooks
-            .run_hooks(&HookEvent::FileChanged, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::FileChanged,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -738,7 +756,13 @@ impl QueryEngine {
             "notification_type": notification_type,
         });
         self.hooks
-            .run_hooks(&HookEvent::Notification, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::Notification,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -756,7 +780,13 @@ impl QueryEngine {
             "estimated_freed_tokens": estimated_freed_tokens,
         });
         self.hooks
-            .run_hooks(&HookEvent::PreCompact, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::PreCompact,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -785,7 +815,13 @@ impl QueryEngine {
             "last_assistant_message": last_assistant_message,
         });
         self.hooks
-            .run_hooks(&HookEvent::Stop, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::Stop,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -811,7 +847,13 @@ impl QueryEngine {
             "duration_secs": duration_secs,
         });
         self.hooks
-            .run_hooks(&HookEvent::TaskCompleted, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::TaskCompleted,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -832,7 +874,13 @@ impl QueryEngine {
             "message": message,
         });
         self.hooks
-            .run_hooks(&HookEvent::Error, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::Error,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -866,6 +914,7 @@ impl QueryEngine {
                     Some(&record.tool_name),
                     &ctx,
                     Some(&self.cancel),
+                    &self.state.config.security.env_allowlist,
                 )
                 .await;
             results.append(&mut r);
@@ -886,7 +935,13 @@ impl QueryEngine {
             "freed_tokens": freed_tokens,
         });
         self.hooks
-            .run_hooks(&HookEvent::PostCompact, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::PostCompact,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -905,7 +960,13 @@ impl QueryEngine {
             "model": self.state.config.api.model,
         });
         self.hooks
-            .run_hooks(&HookEvent::SessionStart, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::SessionStart,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -921,7 +982,13 @@ impl QueryEngine {
             "total_tokens": self.state.total_usage.total(),
         });
         self.hooks
-            .run_hooks(&HookEvent::SessionStop, None, &ctx, Some(&self.cancel))
+            .run_hooks(
+                &HookEvent::SessionStop,
+                None,
+                &ctx,
+                Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
+            )
             .await
     }
 
@@ -1054,6 +1121,7 @@ impl QueryEngine {
                         "steered": true,
                     }),
                     Some(&self.cancel),
+                    &self.state.config.security.env_allowlist,
                 )
                 .await;
             self.state.push_message(user_message(&trimmed));
@@ -1125,6 +1193,7 @@ impl QueryEngine {
                     "turn": self.state.turn_count + 1,
                 }),
                 Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
             )
             .await;
 
@@ -1145,6 +1214,7 @@ impl QueryEngine {
                     "attachments": attachment_info,
                 }),
                 Some(&self.cancel),
+                &self.state.config.security.env_allowlist,
             )
             .await;
 
@@ -1659,6 +1729,9 @@ impl QueryEngine {
                                                     Some(self.denial_tracker.clone());
                                                 let live_plan_mode =
                                                     Some(self.live_plan_mode.clone());
+                                                let security = std::sync::Arc::new(
+                                                    self.state.config.security.clone(),
+                                                );
                                                 let session_id =
                                                     Some(self.state.session_id.clone());
                                                 let handle = tokio::spawn(async move {
@@ -1687,6 +1760,7 @@ impl QueryEngine {
                                                                 active_call_id,
                                                                 subagent_api_defaults: None,
                                                                 live_plan_mode,
+                                                                security,
                                                                 session_id,
                                                             },
                                                         )
@@ -1884,6 +1958,7 @@ impl QueryEngine {
                             "total_turns": self.state.turn_count,
                         }),
                         Some(&self.cancel),
+                        &self.state.config.security.env_allowlist,
                     )
                     .await;
 
@@ -1960,6 +2035,7 @@ impl QueryEngine {
                     ),
                 ),
                 live_plan_mode: Some(self.live_plan_mode.clone()),
+                security: std::sync::Arc::new(self.state.config.security.clone()),
                 session_id: Some(self.state.session_id.clone()),
             };
 
@@ -2060,6 +2136,7 @@ impl QueryEngine {
                         Some(&call.name),
                         &call.input,
                         Some(&self.cancel),
+                        &self.state.config.security.env_allowlist,
                     )
                     .await;
                 if let Some(failed) = hook_results.iter().find(|r| !r.success) {
@@ -2174,6 +2251,7 @@ impl QueryEngine {
                             "is_error": result.result.is_error,
                         }),
                         Some(&self.cancel),
+                        &self.state.config.security.env_allowlist,
                     )
                     .await;
 
@@ -4127,6 +4205,37 @@ mod tests {
         assert!(
             std::fs::read_to_string(&path).unwrap().contains("fired"),
             "the cwd hook never ran, so watchers still track the dropped directories"
+        );
+    }
+
+    /// `security.env_allowlist` covers hooks. `CARGO_MANIFEST_DIR` is set by
+    /// cargo for every test process.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hooks_receive_only_listed_variables() {
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let path = tmp.path().to_path_buf();
+        let mut engine = build_engine(Arc::new(CompletingProvider));
+        engine.hooks.register(crate::hooks::HookDefinition {
+            event: HookEvent::SessionStart,
+            tool_name: None,
+            action: crate::hooks::HookAction::Shell {
+                command: format!("env > {path:?}"),
+            },
+        });
+
+        engine.fire_session_start_hooks().await;
+        let env = std::fs::read_to_string(&path).unwrap();
+        assert!(env.contains("CARGO_MANIFEST_DIR="), "{env}");
+
+        engine.state.config.security.env_allowlist = vec!["PATH".into()];
+        engine.fire_session_start_hooks().await;
+        let env = std::fs::read_to_string(&path).unwrap();
+        assert!(env.contains("PATH="), "{env}");
+        assert!(env.contains("AGENT_CODE_HOOK_EVENT=session_start"), "{env}");
+        assert!(
+            !env.contains("CARGO_MANIFEST_DIR="),
+            "an unlisted variable was passed to a hook"
         );
     }
 

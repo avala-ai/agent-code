@@ -12,6 +12,10 @@ pub struct McpServerConfig {
     /// Optional environment variables to set for the server process.
     #[serde(default)]
     pub env: std::collections::HashMap<String, String>,
+    /// `security.env_allowlist`: when set, the only variables of this
+    /// process a stdio server inherits. `env` is passed in addition.
+    #[serde(default)]
+    pub env_allowlist: Vec<String>,
 }
 
 impl McpServerConfig {
@@ -69,7 +73,7 @@ impl McpServerConfig {
                 // differing only in invalid UTF-8 must not collapse into
                 // one fingerprint.
                 part(b"|exe|");
-                match resolve_executable(command, launch_cwd, &self.env) {
+                match resolve_executable(command, launch_cwd, &self.env, &self.env_allowlist) {
                     Some(exe) => part(&crate::config::os_path_bytes(&exe)),
                     // Distinct from any resolved path, so an unresolvable
                     // command never shares a digest with a resolved one.
@@ -133,17 +137,21 @@ fn resolve_executable(
     command: &str,
     launch_cwd: &std::path::Path,
     env: &std::collections::HashMap<String, String>,
+    env_allowlist: &[String],
 ) -> Option<std::path::PathBuf> {
     if command.is_empty() {
         return None;
     }
     #[cfg(windows)]
     {
+        // The agent's own `PATH` is searched here even when the child does
+        // not inherit it, so the list cannot change the result.
+        let _ = env_allowlist;
         resolve_executable_windows(command, launch_cwd, env)
     }
     #[cfg(not(windows))]
     {
-        resolve_executable_unix(command, launch_cwd, env)
+        resolve_executable_unix(command, launch_cwd, env, env_allowlist)
     }
 }
 
@@ -191,6 +199,7 @@ fn resolve_executable_unix(
     command: &str,
     launch_cwd: &std::path::Path,
     env: &std::collections::HashMap<String, String>,
+    env_allowlist: &[String],
 ) -> Option<std::path::PathBuf> {
     use std::path::Path;
 
@@ -209,7 +218,9 @@ fn resolve_executable_unix(
     // only the environment the child is given.
     let path_var = match env_lookup(env, "PATH") {
         Some(p) => std::ffi::OsString::from(p),
-        None => std::env::var_os("PATH").unwrap_or_else(default_search_path),
+        None => std::env::var_os("PATH")
+            .filter(|_| super::super::child_env::inherits(env_allowlist, "PATH".as_ref()))
+            .unwrap_or_else(default_search_path),
     };
     for dir in std::env::split_paths(&path_var) {
         // A relative `PATH` entry resolves against the launch directory,
@@ -246,6 +257,7 @@ fn resolve_executable_windows(
     command: &str,
     launch_cwd: &std::path::Path,
     env: &std::collections::HashMap<String, String>,
+    env_allowlist: &[String],
 ) -> Option<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
 
@@ -547,6 +559,7 @@ mod binding_tests {
             },
             name: "foo".to_string(),
             env: HashMap::new(),
+            env_allowlist: Vec::new(),
         }
     }
 
@@ -761,7 +774,7 @@ mod binding_tests {
         cfg.env
             .insert("PATHEXT".to_string(), ".CMD;.EXE".to_string());
 
-        let resolved = resolve_executable("srv", Path::new("/"), &cfg.env).unwrap();
+        let resolved = resolve_executable("srv", Path::new("/"), &cfg.env, &[]).unwrap();
         assert_eq!(
             resolved.file_name().unwrap(),
             std::ffi::OsStr::new("srv.exe"),
@@ -779,7 +792,7 @@ mod binding_tests {
         cfg.env
             .insert("PATH".to_string(), bin.path().to_str().unwrap().to_string());
 
-        let resolved = resolve_executable("srv.cmd", Path::new("/"), &cfg.env).unwrap();
+        let resolved = resolve_executable("srv.cmd", Path::new("/"), &cfg.env, &[]).unwrap();
         assert_eq!(
             resolved.file_name().unwrap(),
             std::ffi::OsStr::new("srv.cmd")
@@ -803,7 +816,7 @@ mod binding_tests {
         env.insert("PATH".to_string(), bin.path().to_str().unwrap().to_string());
 
         assert_eq!(
-            resolve_executable("srv", cwd.path(), &env),
+            resolve_executable("srv", cwd.path(), &env, &[]),
             bin.path().join("srv.exe").canonicalize().ok(),
             "a planted executable in the launch directory captured the binding"
         );
@@ -823,7 +836,7 @@ mod binding_tests {
         env.insert("PATH".to_string(), bin.path().to_str().unwrap().to_string());
 
         assert_eq!(
-            resolve_executable("srv", Path::new("/"), &env),
+            resolve_executable("srv", Path::new("/"), &env, &[]),
             bin.path().join("srv.exe").canonicalize().ok(),
             "the extensionless neighbour captured the binding"
         );
@@ -841,6 +854,27 @@ mod binding_tests {
             std::env::split_paths(&default).any(|p| p.is_absolute()),
             "fallback search path has no absolute entry: {default:?}"
         );
+    }
+
+    /// A child that does not inherit `PATH` is looked up along the default
+    /// search path, so that is the executable to bind the grant to.
+    #[cfg(unix)]
+    #[test]
+    fn a_withheld_path_is_not_searched() {
+        let env = HashMap::new();
+        let withheld = ["HOME".to_string()];
+        let default_only = HashMap::from([(
+            "PATH".to_string(),
+            default_search_path().into_string().unwrap(),
+        )]);
+        // `cargo` normally lives only on this process's own `PATH`.
+        for command in ["sh", "cargo"] {
+            assert_eq!(
+                resolve_executable(command, Path::new("/"), &env, &withheld),
+                resolve_executable(command, Path::new("/"), &default_only, &[]),
+                "{command}"
+            );
+        }
     }
 
     /// `connect_stdio` applies the environment in this order, so it has
@@ -882,7 +916,7 @@ mod binding_tests {
         );
 
         assert_eq!(
-            resolve_executable("srv", Path::new("/"), &env),
+            resolve_executable("srv", Path::new("/"), &env, &[]),
             winning.path().join("srv.exe").canonicalize().ok(),
             "the fingerprint resolved a PATH variant the child does not use"
         );
@@ -909,7 +943,7 @@ mod binding_tests {
         );
 
         assert_eq!(
-            resolve_executable("srv", Path::new("/"), &env),
+            resolve_executable("srv", Path::new("/"), &env, &[]),
             configured.path().join("srv.exe").canonicalize().ok(),
             "a lowercase Path override was ignored"
         );
@@ -930,9 +964,13 @@ mod binding_tests {
         std::fs::write(bin.join("srv.exe"), "MZ").unwrap();
 
         let qualified = bin.join("srv");
-        let resolved =
-            resolve_executable(qualified.to_str().unwrap(), Path::new("/"), &HashMap::new())
-                .expect("a path-qualified command must resolve to its .exe");
+        let resolved = resolve_executable(
+            qualified.to_str().unwrap(),
+            Path::new("/"),
+            &HashMap::new(),
+            &[],
+        )
+        .expect("a path-qualified command must resolve to its .exe");
         assert_eq!(
             resolved.file_name().unwrap(),
             std::ffi::OsStr::new("srv.exe")
@@ -954,6 +992,7 @@ mod binding_tests {
             },
             name: "foo".to_string(),
             env: HashMap::new(),
+            env_allowlist: Vec::new(),
         };
         assert_eq!(
             cfg.binding_fingerprint(Path::new("/one")),

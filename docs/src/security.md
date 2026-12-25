@@ -95,6 +95,21 @@ The `--dangerously-skip-permissions` flag disables all checks. To block it:
 disable_bypass_permissions = true
 ```
 
+## Environment Variables
+
+By default, the processes agent-code starts inherit its whole environment. Set `env_allowlist` to pass on only the variables you name:
+
+```toml
+[security]
+env_allowlist = ["PATH", "HOME", "SHELL"]
+```
+
+- Applies to shell commands (including background commands and `!` commands), the REPL, language checks, plugin executables, shell hooks, and stdio MCP servers, with or without the sandbox.
+- The list is used exactly as written. Include `PATH`, or programs outside the system default path are not found. On Windows, most programs also need `SystemRoot`.
+- Variables set in an MCP server's own `env`, and the `AGENT_CODE_HOOK_*` variables given to hooks, are always passed.
+- Subagents and scheduled runs are agent-code processes that need your provider credentials. They keep the full environment and apply the list to the processes they start.
+- The API key helper and agent-code's own `git`, search, editor, and browser calls are not restricted.
+
 ## Full Enterprise Config
 
 ```toml

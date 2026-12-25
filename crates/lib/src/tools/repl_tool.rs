@@ -88,7 +88,9 @@ impl Tool for ReplTool {
             }
         };
 
-        let mut child = Command::new(cmd)
+        let mut command = Command::new(cmd);
+        crate::services::child_env::restrict(command.as_std_mut(), &ctx.security.env_allowlist);
+        let mut child = command
             .arg(flag)
             .arg(code)
             .current_dir(&ctx.cwd)

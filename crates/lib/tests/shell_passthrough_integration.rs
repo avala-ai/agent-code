@@ -109,7 +109,7 @@ fn subprocess_respects_working_directory() {
     let marker_path = tmp.path().join("cwd_test.txt");
     std::fs::write(&marker_path, "cwd_verified").unwrap();
 
-    let result = run_and_capture("cat cwd_test.txt", tmp.path(), |_| {}, |_| {}).unwrap();
+    let result = run_and_capture("cat cwd_test.txt", tmp.path(), &[], |_| {}, |_| {}).unwrap();
 
     assert_eq!(result.text.trim(), "cwd_verified");
     assert_eq!(result.exit_code, Some(0));
@@ -121,15 +121,15 @@ fn subprocess_captures_exit_codes() {
     let dir = std::env::temp_dir();
 
     // Success.
-    let r = run_and_capture("true", &dir, |_| {}, |_| {}).unwrap();
+    let r = run_and_capture("true", &dir, &[], |_| {}, |_| {}).unwrap();
     assert_eq!(r.exit_code, Some(0));
 
     // Failure.
-    let r = run_and_capture("false", &dir, |_| {}, |_| {}).unwrap();
+    let r = run_and_capture("false", &dir, &[], |_| {}, |_| {}).unwrap();
     assert_eq!(r.exit_code, Some(1));
 
     // Custom exit code.
-    let r = run_and_capture("exit 137", &dir, |_| {}, |_| {}).unwrap();
+    let r = run_and_capture("exit 137", &dir, &[], |_| {}, |_| {}).unwrap();
     assert_eq!(r.exit_code, Some(137));
 }
 
@@ -138,7 +138,7 @@ fn subprocess_captures_exit_codes() {
 fn subprocess_handles_binary_output_gracefully() {
     let dir = std::env::temp_dir();
     // printf with null bytes — BufReader should handle this without panic.
-    let result = run_and_capture("printf 'hello\\x00world'", &dir, |_| {}, |_| {});
+    let result = run_and_capture("printf 'hello\\x00world'", &dir, &[], |_| {}, |_| {});
 
     // Should not panic. May capture partial output or error.
     assert!(result.is_ok());
@@ -149,7 +149,7 @@ fn subprocess_handles_binary_output_gracefully() {
 fn subprocess_captures_long_running_output() {
     let dir = std::env::temp_dir();
     // 500 lines — should all be captured (well under 50KB).
-    let result = run_and_capture("seq 1 500", &dir, |_| {}, |_| {}).unwrap();
+    let result = run_and_capture("seq 1 500", &dir, &[], |_| {}, |_| {}).unwrap();
 
     let lines: Vec<&str> = result.text.lines().collect();
     assert_eq!(lines.len(), 500);
@@ -166,6 +166,7 @@ fn subprocess_truncation_preserves_complete_lines() {
     let result = run_and_capture(
         "for i in $(seq 1 600); do printf '%0100d\\n' $i; done",
         &dir,
+        &[],
         |_| {},
         |_| {},
     )

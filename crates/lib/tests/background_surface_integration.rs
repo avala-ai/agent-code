@@ -31,7 +31,7 @@ async fn wait_terminal(mgr: &TaskManager, id: &str, timeout_ms: u64) -> TaskStat
 async fn shell_task_surfaces_once_with_output_envelope() {
     let mgr = TaskManager::new();
     let id = mgr
-        .spawn_shell("echo surfaced-output", "demo", Path::new("."))
+        .spawn_shell("echo surfaced-output", "demo", Path::new("."), &[])
         .await
         .expect("spawn");
 
@@ -102,7 +102,7 @@ async fn background_agent_task_surfaces_with_localagent_envelope() {
 async fn killed_task_does_not_surface() {
     let mgr = TaskManager::new();
     let id = mgr
-        .spawn_shell("sleep 5", "sleeper", Path::new("."))
+        .spawn_shell("sleep 5", "sleeper", Path::new("."), &[])
         .await
         .expect("spawn");
 

@@ -41,7 +41,7 @@ impl TaskExecutor for LocalShellExecutor {
         let mgr = ctx.task_manager.as_deref().unwrap_or(&owned_mgr);
 
         let id = mgr
-            .spawn_shell(command, command, &cwd)
+            .spawn_shell(command, command, &cwd, &ctx.env_allowlist)
             .await
             .map_err(TaskError::ExecutionFailed)?;
 

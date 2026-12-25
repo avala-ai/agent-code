@@ -32,7 +32,7 @@ async fn completed_task_is_adopted_by_a_fresh_manager_and_surfaces() {
     let id = {
         let mgr = TaskManager::with_persistence(dir.clone());
         let id = mgr
-            .spawn_shell("echo durable-output", "demo", Path::new("."))
+            .spawn_shell("echo durable-output", "demo", Path::new("."), &[])
             .await
             .expect("spawn");
         wait_terminal(&mgr, &id, 5_000).await;

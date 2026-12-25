@@ -125,6 +125,7 @@ pub async fn execute_tool_calls(
 
                         let ctx_plan_mode = ctx.plan_mode;
                         let ctx_live_plan = ctx.live_plan_mode.clone();
+                        let ctx_security = ctx.security.clone();
                         let ctx_session_id = ctx.session_id.clone();
                         let ctx_file_cache = ctx.file_cache.clone();
                         // Read-only tools still go through permission checks —
@@ -166,6 +167,7 @@ pub async fn execute_tool_calls(
                                     active_call_id: None,
                                     subagent_api_defaults: None,
                                     live_plan_mode: ctx_live_plan,
+                                    security: ctx_security,
                                     session_id: ctx_session_id,
                                 },
                                 &perm_checker,
@@ -1336,6 +1338,7 @@ mod session_allow_tests {
             transport,
             name: "foo".to_string(),
             env: std::collections::HashMap::new(),
+            env_allowlist: Vec::new(),
         };
 
         let original = server(McpTransport::Stdio {

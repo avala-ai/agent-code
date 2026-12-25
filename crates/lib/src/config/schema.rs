@@ -126,7 +126,10 @@ pub struct SecurityConfig {
     /// Disable the --dangerously-skip-permissions flag.
     #[serde(default)]
     pub disable_bypass_permissions: bool,
-    /// Restrict which environment variables the agent can read.
+    /// Environment variables passed on to the commands, hooks and MCP
+    /// servers the agent starts. Empty means all of them. A non-empty
+    /// list is complete: nothing is added to it, so it should name
+    /// `PATH`. Variables a server's own `env` sets are always passed.
     #[serde(default)]
     pub env_allowlist: Vec<String>,
     /// Disable inline shell execution within skill templates.

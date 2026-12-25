@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Fixed
+
+- **`security.env_allowlist` now takes effect** — when the list is set, shell commands, the REPL, language checks, plugin executables, hooks, and stdio MCP servers inherit only the listed variables. An MCP server's own `env` and the `AGENT_CODE_HOOK_*` variables are always passed. The list is used exactly as written, so include `PATH`. An empty list still passes everything.
+
+### Changed
+
+- **Library API** — `TaskManager::spawn_shell`, `shell_passthrough::run_and_capture`, `HookRegistry::run_hooks`, and `McpTransportConnection::connect_stdio` take the environment allowlist, and `McpServerConfig`, `TaskContext`, and `ToolContext` carry the matching settings.
 
 ## [0.31.1] - 2026-11-29
 

@@ -172,6 +172,7 @@ mod tests {
             },
             name: "foo".to_string(),
             env: std::collections::HashMap::new(),
+            env_allowlist: Vec::new(),
         }
     }
 

@@ -91,6 +91,7 @@ impl Tool for PowerShellTool {
         };
 
         let mut cmd = Command::new(shell);
+        crate::services::child_env::restrict(cmd.as_std_mut(), &ctx.security.env_allowlist);
         cmd.args(["-NoProfile", "-NonInteractive", "-Command", command]);
         cmd.current_dir(&ctx.cwd);
         cmd.stdout(Stdio::piped());
