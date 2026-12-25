@@ -38,6 +38,7 @@ mod timeline;
 mod toolcard;
 mod vi;
 
+pub(crate) use run::loosens;
 pub use run::{CliPermissionOverride, run_modern_tui};
 
 /// Why the interactive TUI cannot start, or `None` when it can.
