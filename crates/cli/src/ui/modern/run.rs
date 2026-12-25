@@ -99,13 +99,10 @@ fn mcp_needs_reconnect(
     // being dispatched — nothing consults these lists at call time — so
     // a server this project excludes has to lose its connection here or
     // it stays callable.
-    let excluded = |name: &String| {
-        let denied = after_policy.mcp_server_denylist.iter().any(|d| d == name);
-        let not_allowed = !after_policy.mcp_server_allowlist.is_empty()
-            && !after_policy.mcp_server_allowlist.iter().any(|a| a == name);
-        denied || not_allowed
-    };
-    if before.keys().any(excluded) {
+    if before
+        .keys()
+        .any(|name| !after_policy.allows_mcp_server(name))
+    {
         return true;
     }
     // `command` is what makes an entry stdio; a `url` server is reached
@@ -627,8 +624,8 @@ fn finish_cwd_adoption(
     // dropping proxies costs a restart to get them back, keeping the
     // wrong ones leaves another project's servers reachable.
     let drop_mcp = mcp_needs_reconnect(
-        &eng.state().config.mcp_servers,
-        &cfg.mcp_servers,
+        &eng.state().config.permitted_mcp_servers(),
+        &cfg.permitted_mcp_servers(),
         &cfg.security,
     );
     let dropped_mcp = eng.adopt_project(&project_root, cfg.clone(), drop_mcp);

@@ -87,7 +87,7 @@ mcp_server_allowlist = ["github", "filesystem"]   # Only these can connect
 mcp_server_denylist = ["untrusted"]                # These are blocked
 ```
 
-If `allowlist` is non-empty, only listed servers are connected. `denylist` is checked regardless.
+If `allowlist` is non-empty, only listed servers are connected. `denylist` is checked regardless. Both are applied before any connection is made, at startup and when a resumed session moves to another project. Blocked servers are marked in `/mcp`.
 
 ### Permission Integration
 
