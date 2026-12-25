@@ -74,6 +74,20 @@ pub struct NotifierConfig {
     pub min_duration_secs: u64,
 }
 
+impl Config {
+    /// The configured MCP servers that `security.mcp_server_allowlist` and
+    /// `security.mcp_server_denylist` admit. Anything that opens a
+    /// connection, or describes the connected servers, must read this
+    /// rather than `mcp_servers`.
+    pub fn permitted_mcp_servers(&self) -> std::collections::HashMap<String, McpServerEntry> {
+        self.mcp_servers
+            .iter()
+            .filter(|(name, _)| self.security.allows_mcp_server(name))
+            .map(|(name, entry)| (name.clone(), entry.clone()))
+            .collect()
+    }
+}
+
 impl Default for NotifierConfig {
     fn default() -> Self {
         Self {
@@ -137,6 +151,19 @@ pub struct SecurityConfig {
     /// to public addresses.
     #[serde(default)]
     pub web_fetch_allow_local: bool,
+}
+
+impl SecurityConfig {
+    /// Whether a configured MCP server may be connected to.
+    ///
+    /// The denylist always wins; a non-empty allowlist admits only the
+    /// servers it names.
+    pub fn allows_mcp_server(&self, name: &str) -> bool {
+        let denied = self.mcp_server_denylist.iter().any(|d| d == name);
+        let listed = self.mcp_server_allowlist.is_empty()
+            || self.mcp_server_allowlist.iter().any(|a| a == name);
+        listed && !denied
+    }
 }
 
 /// Session-persistence configuration.

@@ -86,7 +86,10 @@ pub struct SkillMetadata {
 
 impl Skill {
     /// Expand the skill body with argument substitution.
-    pub fn expand(&self, args: Option<&str>) -> String {
+    ///
+    /// Private so that every caller goes through [`Self::expand_safe`] and
+    /// has to say whether shell blocks are allowed.
+    fn expand(&self, args: Option<&str>) -> String {
         let mut body = self.body.clone();
         if let Some(args) = args {
             body = body.replace("{{arg}}", args);

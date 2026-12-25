@@ -110,6 +110,8 @@ The `--dangerously-skip-permissions` flag disables all checks. To block it:
 disable_bypass_permissions = true
 ```
 
+When set, the flag is rejected with an error. `--permission-mode` is also rejected if the requested mode is more permissive than `permissions.default_mode`; equal or stricter modes still work.
+
 ## Full Enterprise Config
 
 ```toml
