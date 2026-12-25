@@ -446,6 +446,13 @@ async fn run_with_options(cwd: &Path, config: &crate::config::Config, network: b
 
     // 9. MCP server health check.
     for (name, entry) in &config.mcp_servers {
+        if !config.security.allows_mcp_server(name) {
+            checks.push(Check::pass(
+                &format!("mcp:{name}"),
+                &format!("MCP server '{name}' blocked by [security] config"),
+            ));
+            continue;
+        }
         if let Some(ref cmd) = entry.command {
             // Check if the command binary exists.
             let binary = cmd.split_whitespace().next().unwrap_or(cmd);
@@ -939,6 +946,35 @@ mod tests {
         assert!(mcp_check.is_some());
         // The binary won't exist, so it should fail.
         assert_eq!(mcp_check.unwrap().status, CheckStatus::Fail);
+    }
+
+    /// `security.mcp_server_denylist` covers the reachability check too: a
+    /// blocked server must not be contacted. The listener stands in for the
+    /// server and records whether anything connected.
+    #[tokio::test]
+    async fn blocked_mcp_server_is_not_contacted() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::config::Config::default();
+        config.api.base_url = "http://127.0.0.1:9".to_string();
+        config.mcp_servers.insert(
+            "blocked".to_string(),
+            crate::config::McpServerEntry {
+                command: None,
+                args: vec![],
+                url: Some(url),
+                env: std::collections::HashMap::new(),
+            },
+        );
+        config.security.mcp_server_denylist = vec!["blocked".to_string()];
+
+        let contacted = tokio::select! {
+            _ = listener.accept() => true,
+            _ = run_all(dir.path(), &config) => false,
+        };
+
+        assert!(!contacted, "a blocked server was contacted");
     }
 
     // ---- collect_unknown_config_keys ----

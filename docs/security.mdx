@@ -43,6 +43,8 @@ These directories are blocked from writes regardless of permission config:
 - `.husky/` — prevents hook tampering
 - `node_modules/` — prevents dependency modification
 
+The check applies to the path as written and to where it leads after symbolic links and `..` are resolved.
+
 Read access is unaffected.
 
 ## Bash Safety
@@ -65,6 +67,21 @@ disable_skill_shell_execution = true
 ```
 
 Shell blocks in skill templates are stripped, including PowerShell, `cmd` and console transcripts, with backtick or tilde fences. Non-shell code blocks are preserved.
+
+## Web Fetch Safety
+
+`WebFetch` accepts `http` and `https` URLs and by default connects only to public addresses. It checks the address each name resolves to, connects to that same address, and repeats the check for every redirect.
+
+To fetch from a development server or a private network, turn local access on:
+
+```toml
+[security]
+web_fetch_allow_local = true
+```
+
+- This also lets `WebFetch` use the system proxy (`HTTPS_PROXY`). Without it, `WebFetch` connects directly, because a proxy looks names up itself and the address could not be checked. Through a proxy, only addresses written in the URL are checked.
+- By default only globally routable addresses are fetched. Link-local, instance metadata, documentation and reserved addresses are refused with either setting.
+- The setting covers `WebFetch` only. Use the sandbox (`allow_network`) to limit network access for shell commands.
 
 ## MCP Server Security
 
@@ -98,6 +115,8 @@ The `--dangerously-skip-permissions` flag disables all checks. To block it:
 [security]
 disable_bypass_permissions = true
 ```
+
+When set, the flag is rejected with an error. `--permission-mode` is also rejected if the requested mode is more permissive than `permissions.default_mode`; equal or stricter modes still work.
 
 ## Full Enterprise Config
 

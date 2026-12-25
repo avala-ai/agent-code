@@ -62,7 +62,7 @@ impl Tool for FileWriteTool {
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidInput("'content' is required".into()))?;
 
-        let path = PathBuf::from(file_path);
+        let path = super::file_write_destination(file_path)?;
 
         // Create parent directories if needed.
         if let Some(parent) = path.parent() {

@@ -62,6 +62,8 @@ Write tools (`FileWrite`, `FileEdit`, `MultiEdit`, `NotebookEdit`) are blocked f
 | `.husky/` | Prevent git hook tampering |
 | `node_modules/` | Prevent dependency modification |
 
+The check applies to the path as written and to where it leads after symbolic links and `..` are resolved.
+
 Read access to these directories is unaffected — the agent can read `.git/config` or inspect `node_modules/` contents.
 
 ### Bash Sandbox
@@ -82,6 +84,21 @@ disable_skill_shell_execution = true
 ```
 
 When enabled, fenced shell blocks in skill templates are stripped and replaced with a notice. This covers backtick and tilde fences of any length whose language is a POSIX or C shell, fish, PowerShell, the Windows command prompt, or a console transcript, in any letter case and with or without attributes. Non-shell code blocks are preserved.
+
+### Web Fetch Safety
+
+`WebFetch` accepts `http` and `https` URLs and by default connects only to public addresses. It checks the address each name resolves to, connects to that same address, and repeats the check for every redirect.
+
+To fetch from a development server or a private network, turn local access on:
+
+```toml
+[security]
+web_fetch_allow_local = true
+```
+
+- This also lets `WebFetch` use the system proxy (`HTTPS_PROXY`). Without it, `WebFetch` connects directly, because a proxy looks names up itself and the address could not be checked. Through a proxy, only addresses written in the URL are checked.
+- By default only globally routable addresses are fetched. Link-local, instance metadata, documentation and reserved addresses are refused with either setting.
+- The setting covers `WebFetch` only. Use the sandbox (`allow_network`) to limit network access for shell commands.
 
 ### API Key Handling
 
@@ -122,7 +139,7 @@ To prevent its use entirely (e.g., in enterprise environments):
 disable_bypass_permissions = true
 ```
 
-When set, the flag is rejected with an error even if passed on the command line.
+When set, the flag is rejected with an error even if passed on the command line. A `--permission-mode` more permissive than the configured `default_mode` is rejected the same way.
 
 ## Enterprise Security Configuration
 

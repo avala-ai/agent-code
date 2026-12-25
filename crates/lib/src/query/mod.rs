@@ -1333,7 +1333,7 @@ impl QueryEngine {
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 self.state.config.api.model.hash(&mut h);
                 self.state.cwd.hash(&mut h);
-                self.state.config.mcp_servers.len().hash(&mut h);
+                self.state.config.permitted_mcp_servers().len().hash(&mut h);
                 self.tools.all().len().hash(&mut h);
                 // Include response_style so the cache invalidates
                 // when the user flips `/output-style`. Without this
@@ -1659,6 +1659,9 @@ impl QueryEngine {
                                                     Some(self.denial_tracker.clone());
                                                 let live_plan_mode =
                                                     Some(self.live_plan_mode.clone());
+                                                let security = std::sync::Arc::new(
+                                                    self.state.config.security.clone(),
+                                                );
                                                 let session_id =
                                                     Some(self.state.session_id.clone());
                                                 let handle = tokio::spawn(async move {
@@ -1687,6 +1690,7 @@ impl QueryEngine {
                                                                 active_call_id,
                                                                 subagent_api_defaults: None,
                                                                 live_plan_mode,
+                                                                security,
                                                                 session_id,
                                                             },
                                                         )
@@ -1960,6 +1964,7 @@ impl QueryEngine {
                     ),
                 ),
                 live_plan_mode: Some(self.live_plan_mode.clone()),
+                security: std::sync::Arc::new(self.state.config.security.clone()),
                 session_id: Some(self.state.session_id.clone()),
             };
 
@@ -2706,13 +2711,14 @@ pub fn build_system_prompt(
     );
 
     // MCP server instructions (dynamic, per-server).
-    if !state.config.mcp_servers.is_empty() {
+    let mcp_servers = state.config.permitted_mcp_servers();
+    if !mcp_servers.is_empty() {
         prompt.push_str("# MCP Servers\n\n");
         prompt.push_str(
             "Connected MCP servers provide additional tools. MCP tools are prefixed \
              with `mcp__{server}__{tool}`. Use them like any other tool.\n\n",
         );
-        for (name, entry) in &state.config.mcp_servers {
+        for (name, entry) in &mcp_servers {
             let transport = if entry.command.is_some() {
                 "stdio"
             } else if entry.url.is_some() {

@@ -110,6 +110,7 @@ mod test_helpers {
             active_call_id: None,
             subagent_api_defaults: None,
             live_plan_mode: None,
+            security: std::sync::Arc::default(),
             session_id: None,
         }
     }
