@@ -550,6 +550,15 @@ pub(crate) fn resolve_search_root(raw: Option<&str>, cwd: &std::path::Path) -> s
     }
 }
 
+/// The path a single-file write tool opens for its `file_path`. These tools
+/// resolve relative paths against the process working directory, as FileRead
+/// does.
+fn file_write_destination(file_path: &str) -> Result<PathBuf, crate::error::ToolError> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    crate::permissions::write_destination(&cwd, std::path::Path::new(file_path))
+        .map_err(crate::error::ToolError::PermissionDenied)
+}
+
 #[cfg(test)]
 mod default_check_tests {
     use super::*;

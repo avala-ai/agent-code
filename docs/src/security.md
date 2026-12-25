@@ -39,6 +39,8 @@ These directories are blocked from writes regardless of permission config:
 - `.husky/` — prevents hook tampering
 - `node_modules/` — prevents dependency modification
 
+The check applies to the path as written and to where it leads after symbolic links and `..` are resolved.
+
 Read access is unaffected.
 
 ## Bash Safety

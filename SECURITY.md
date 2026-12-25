@@ -62,6 +62,8 @@ Write tools (`FileWrite`, `FileEdit`, `MultiEdit`, `NotebookEdit`) are blocked f
 | `.husky/` | Prevent git hook tampering |
 | `node_modules/` | Prevent dependency modification |
 
+The check applies to the path as written and to where it leads after symbolic links and `..` are resolved.
+
 Read access to these directories is unaffected — the agent can read `.git/config` or inspect `node_modules/` contents.
 
 ### Bash Sandbox

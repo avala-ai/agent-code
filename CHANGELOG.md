@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Fixed
+
+- **Protected directories are now enforced on the resolved path** — `FileWrite`, `FileEdit`, `MultiEdit`, `NotebookEdit`, and `ApplyPatch` follow symbolic links and `..` before deciding, so a path that leads into `.git/`, `.husky/`, or `node_modules/` is blocked however it is written. The `.git` file of a linked worktree is covered too.
 
 ## [0.31.1] - 2026-11-29
 
