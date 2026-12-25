@@ -65,43 +65,26 @@ pub fn estimate_message_tokens(msg: &Message) -> u64 {
 /// recent assistant response, plus rough estimation for any
 /// messages added after that point.
 pub fn estimate_context_tokens(messages: &[Message]) -> u64 {
-    if messages.is_empty() {
-        return 0;
-    }
-
-    // Find the most recent assistant message with usage data.
-    let mut last_usage_idx = None;
-    for (i, msg) in messages.iter().enumerate().rev() {
+    let mut tail = 0;
+    for msg in messages.iter().rev() {
         if let Message::Assistant(a) = msg
-            && a.usage.is_some()
+            && let Some(usage) = &a.usage
         {
-            last_usage_idx = Some(i);
-            break;
+            if usage.input_tokens > 0
+                || usage.cache_read_input_tokens > 0
+                || usage.cache_creation_input_tokens > 0
+            {
+                return usage.total() + tail;
+            }
+            // An output-only report describes this reply, not its prompt.
+            if usage.output_tokens > 0 {
+                tail += usage.output_tokens;
+                continue;
+            }
         }
+        tail += estimate_message_tokens(msg);
     }
-
-    match last_usage_idx {
-        Some(idx) => {
-            // Use actual API token count up to this point.
-            let usage = messages[idx]
-                .as_assistant()
-                .and_then(|a| a.usage.as_ref())
-                .unwrap();
-            let api_tokens = usage.total();
-
-            // Estimate tokens for messages added after the API call.
-            let new_tokens: u64 = messages[idx + 1..]
-                .iter()
-                .map(estimate_message_tokens)
-                .sum();
-
-            api_tokens + new_tokens
-        }
-        None => {
-            // No API usage data — estimate everything.
-            messages.iter().map(estimate_message_tokens).sum()
-        }
-    }
+    tail
 }
 
 /// Get the context window size for a model.
@@ -147,20 +130,6 @@ pub fn max_thinking_tokens_for_model(model: &str) -> u64 {
         8_000
     } else {
         16_000
-    }
-}
-
-// Helper to extract assistant message ref.
-trait AsAssistant {
-    fn as_assistant(&self) -> Option<&crate::llm::message::AssistantMessage>;
-}
-
-impl AsAssistant for Message {
-    fn as_assistant(&self) -> Option<&crate::llm::message::AssistantMessage> {
-        match self {
-            Message::Assistant(a) => Some(a),
-            _ => None,
-        }
     }
 }
 
@@ -335,6 +304,39 @@ mod tests {
         let tokens = estimate_context_tokens(&messages);
         // No usage data, so everything is estimated.
         assert!(tokens > 0);
+    }
+
+    #[test]
+    fn missing_prompt_usage_preserves_history_estimate() {
+        use crate::llm::message::{AssistantMessage, Usage, user_message};
+
+        let reply = |usage| {
+            Message::Assistant(AssistantMessage {
+                uuid: uuid::Uuid::new_v4(),
+                timestamp: String::new(),
+                content: vec![ContentBlock::Text {
+                    text: "okay".into(),
+                }],
+                model: None,
+                usage: Some(usage),
+                stop_reason: None,
+                request_id: None,
+            })
+        };
+        let prompt = user_message("a".repeat(400));
+        let unreported = reply(Usage::default());
+        let cached = reply(Usage {
+            cache_read_input_tokens: 500,
+            output_tokens: 4,
+            ..Usage::default()
+        });
+        let output_only = reply(Usage {
+            output_tokens: 1,
+            ..Usage::default()
+        });
+
+        assert_eq!(estimate_context_tokens(&[prompt, unreported]), 109);
+        assert_eq!(estimate_context_tokens(&[cached, output_only]), 505);
     }
 
     #[test]

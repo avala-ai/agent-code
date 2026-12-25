@@ -335,25 +335,13 @@ impl Provider for AzureOpenAiProvider {
                             Err(_) => continue,
                         };
 
-                        let delta = match parsed
+                        super::openai::merge_chat_usage(&mut usage, &parsed);
+                        let Some(delta) = parsed
                             .get("choices")
                             .and_then(|c| c.get(0))
                             .and_then(|c| c.get("delta"))
-                        {
-                            Some(d) => d,
-                            None => {
-                                if let Some(u) = parsed.get("usage") {
-                                    usage.input_tokens = u
-                                        .get("prompt_tokens")
-                                        .and_then(|v| v.as_u64())
-                                        .unwrap_or(0);
-                                    usage.output_tokens = u
-                                        .get("completion_tokens")
-                                        .and_then(|v| v.as_u64())
-                                        .unwrap_or(0);
-                                }
-                                continue;
-                            }
+                        else {
+                            continue;
                         };
 
                         if let Some(content) = delta.get("content").and_then(|c| c.as_str())
