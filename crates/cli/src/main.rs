@@ -98,11 +98,15 @@ struct Cli {
     /// No default: when the flag is absent the configured
     /// `[permissions] default_mode` is kept. A default here would
     /// silently overwrite it on every run.
+    ///
+    /// Rejected when `security.disable_bypass_permissions` is set and the
+    /// mode is more permissive than the configured default.
     #[arg(long)]
     permission_mode: Option<String>,
 
     /// Skip all permission checks. Equivalent to --permission-mode allow.
-    /// Use only in trusted environments (CI, scripting).
+    /// Use only in trusted environments (CI, scripting). Rejected when
+    /// `security.disable_bypass_permissions` is set.
     #[arg(long)]
     dangerously_skip_permissions: bool,
 
@@ -318,6 +322,43 @@ fn parse_permission_mode(value: &str) -> anyhow::Result<agent_code_lib::config::
              (supported: ask, allow, deny, plan, accept_edits, auto)"
         ),
     })
+}
+
+/// The default permission mode the command line asks for, if any.
+///
+/// With `security.disable_bypass_permissions` set,
+/// `--dangerously-skip-permissions` is an error, and so is a
+/// `--permission-mode` more permissive than the configured default. A
+/// stricter mode is always accepted.
+fn requested_permission_mode(
+    skip_permissions: bool,
+    permission_mode: Option<&str>,
+    config: &Config,
+) -> anyhow::Result<Option<agent_code_lib::config::PermissionMode>> {
+    let locked = config.security.disable_bypass_permissions;
+    if skip_permissions {
+        if locked {
+            anyhow::bail!(
+                "--dangerously-skip-permissions is not allowed: \
+                 security.disable_bypass_permissions is set in config"
+            );
+        }
+        return Ok(Some(agent_code_lib::config::PermissionMode::Allow));
+    }
+    let Some(value) = permission_mode else {
+        return Ok(None);
+    };
+    // An unrecognised value used to fall through to `Ask`, so a typo
+    // (`--permission-mode alow`) looked like it had been honoured.
+    let mode = parse_permission_mode(value)?;
+    if locked && ui::modern::loosens(mode, config.permissions.default_mode) {
+        anyhow::bail!(
+            "--permission-mode {value} is not allowed: it is more permissive than the \
+             configured permissions.default_mode, and \
+             security.disable_bypass_permissions is set in config"
+        );
+    }
+    Ok(Some(mode))
 }
 
 fn main() -> anyhow::Result<()> {
@@ -556,21 +597,23 @@ async fn async_main() -> anyhow::Result<()> {
         }
     }
 
-    // Apply permission mode from CLI.
+    // Apply permission mode from CLI. Every start mode below (one-shot,
+    // serve, ACP, schedules, the TUI and spawned subagents) runs on the
+    // config this produces, so the lock is enforced here once.
+    if let Some(mode) = requested_permission_mode(
+        cli.dangerously_skip_permissions,
+        cli.permission_mode.as_deref(),
+        &config,
+    )? {
+        cli_permissions.default_mode = Some(mode);
+        config.permissions.default_mode = mode;
+    }
     if cli.dangerously_skip_permissions {
-        cli_permissions.default_mode = Some(agent_code_lib::config::PermissionMode::Allow);
-        config.permissions.default_mode = agent_code_lib::config::PermissionMode::Allow;
         tracing::warn!("All permission checks disabled (--dangerously-skip-permissions)");
         agent_code_lib::services::warnings::warn(
             "All permission checks disabled (--dangerously-skip-permissions). The agent \
              can run any tool without confirmation.",
         );
-    } else if let Some(ref mode) = cli.permission_mode {
-        // An unrecognised value used to fall through to `Ask`, so a typo
-        // (`--permission-mode alow`) looked like it had been honoured.
-        let parsed = parse_permission_mode(mode)?;
-        cli_permissions.default_mode = Some(parsed);
-        config.permissions.default_mode = parsed;
     }
 
     // Apply --permissions-overlay. Parsed as a TOML document whose

@@ -122,7 +122,7 @@ To prevent its use entirely (e.g., in enterprise environments):
 disable_bypass_permissions = true
 ```
 
-When set, the flag is rejected with an error even if passed on the command line.
+When set, the flag is rejected with an error even if passed on the command line. A `--permission-mode` more permissive than the configured `default_mode` is rejected the same way.
 
 ## Enterprise Security Configuration
 
