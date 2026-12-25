@@ -80,6 +80,7 @@ impl Tool for NotebookEditTool {
             .get("file_path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidInput("'file_path' is required".into()))?;
+        let destination = super::file_write_destination(file_path)?;
 
         let edit = input
             .get("edit")
@@ -204,7 +205,7 @@ impl Tool for NotebookEditTool {
         let output = serde_json::to_string_pretty(&notebook)
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to serialize: {e}")))?;
 
-        tokio::fs::write(file_path, &output)
+        tokio::fs::write(&destination, &output)
             .await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to write {file_path}: {e}")))?;
 

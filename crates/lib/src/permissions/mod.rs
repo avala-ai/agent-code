@@ -724,7 +724,101 @@ fn check_protected_path(input: &serde_json::Value) -> Option<String> {
             ));
         }
     }
-    None
+    if path.is_empty() {
+        return None;
+    }
+    // The spelling is fine; check where it leads. This runs before the user
+    // is asked. A relative path is judged from the process working
+    // directory, because no session is in reach here. That directory can
+    // differ from the one the tool writes in, so the tools repeat the check
+    // on the path they open, through `write_destination`.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    write_destination(&cwd, Path::new(path)).err()
+}
+
+/// The path a write tool opens for `path`, resolved against `base`, or the
+/// reason it may not be written.
+///
+/// Write tools must open the returned path rather than the one they were
+/// given, so that the checked path and the written path are the same.
+/// `base` is the directory the tool works in: `ToolContext::cwd` for
+/// ApplyPatch, the process working directory for the single-file tools. The
+/// two can differ, for example when `/cd` cannot enter the new directory or
+/// when scheduled runs overlap in one daemon.
+pub(crate) fn write_destination(base: &Path, path: &Path) -> Result<PathBuf, String> {
+    match protected_destination(path, base) {
+        Some(dir) => Err(format!(
+            "Write to {} is blocked. It resolves into {dir}, which is protected.",
+            path.display()
+        )),
+        None => Ok(base.join(path)),
+    }
+}
+
+/// The protected directory a write to `path` would land in, after following
+/// links the way the operating system does when it opens the file.
+///
+/// A chain of links too long to follow counts as protected: where it ends is
+/// unknown, and the system refuses to open it anyway.
+fn protected_destination(path: &Path, cwd: &Path) -> Option<String> {
+    let Some(destination) = follow_links(&cwd.join(path)) else {
+        return Some("an unresolvable link".into());
+    };
+    // The canonical form of the part that exists supplies the name on disk
+    // where the file system accepts other spellings of it (letter case,
+    // Windows short names).
+    let on_disk = destination
+        .ancestors()
+        .find_map(|ancestor| ancestor.canonicalize().ok())
+        .unwrap_or_default();
+    destination
+        .components()
+        .chain(on_disk.components())
+        .find_map(|component| {
+            let name = component.as_os_str().to_string_lossy();
+            PROTECTED_DIRS
+                .iter()
+                .map(|dir| dir.trim_end_matches(['/', '\\']))
+                .find(|dir| name.eq_ignore_ascii_case(dir))
+                .map(str::to_string)
+        })
+}
+
+/// Links followed before giving up; matches the usual kernel limit.
+const MAX_LINKS: usize = 40;
+
+/// Resolve every link and `..` in an absolute `path`, including a link whose
+/// target does not exist yet. `Path::canonicalize` cannot be used for this:
+/// it fails when the last component is missing, which is the normal case for
+/// a new file. Returns `None` after [`MAX_LINKS`] links.
+fn follow_links(path: &Path) -> Option<PathBuf> {
+    fn parts(path: &Path) -> Vec<PathBuf> {
+        path.components()
+            .rev()
+            .map(|c| PathBuf::from(c.as_os_str()))
+            .collect()
+    }
+    let mut pending = parts(path);
+    let mut resolved = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = pending.pop() {
+        if part == Path::new("..") {
+            resolved.pop();
+            continue;
+        }
+        // Pushing a root (or a Windows prefix) replaces what came before,
+        // which is how an absolute link target restarts the walk.
+        resolved.push(&part);
+        if let Ok(target) = std::fs::read_link(&resolved) {
+            links += 1;
+            if links > MAX_LINKS {
+                return None;
+            }
+            resolved.pop();
+            pending.extend(parts(&target));
+        }
+    }
+    Some(resolved)
 }
 
 /// Resolve `mode` for a call whose input is available.
@@ -2321,5 +2415,219 @@ mod tests {
             checker.check("Bash", &serde_json::json!({"command": "ls"})),
             PermissionDecision::Allow
         ));
+    }
+}
+
+/// `SECURITY.md` ("Protected Directories"): the write tools may not modify
+/// files in `.git/`, `.husky/` or `node_modules/`, whatever the permission
+/// configuration. That is about where a write lands, not how the path is
+/// spelled.
+#[cfg(all(test, unix))]
+mod protected_destination_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    const WRITE_TOOLS: [&str; 5] = [
+        "FileWrite",
+        "FileEdit",
+        "MultiEdit",
+        "NotebookEdit",
+        "ApplyPatch",
+    ];
+
+    fn project() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for d in [".git/hooks", ".husky", "node_modules/pkg", "src"] {
+            std::fs::create_dir_all(dir.path().join(d)).unwrap();
+        }
+        std::fs::write(dir.path().join(".git/config"), "").unwrap();
+        dir
+    }
+
+    fn denied(tool: &str, path: &Path) -> bool {
+        let input = serde_json::json!({ "file_path": path.to_string_lossy() });
+        matches!(
+            PermissionChecker::allow_all().check(tool, &input),
+            PermissionDecision::Deny(_)
+        )
+    }
+
+    #[test]
+    fn writes_through_a_linked_directory_are_denied_for_every_write_tool() {
+        let dir = project();
+        for (link, target, file) in [
+            ("a", ".git", "config"),
+            ("b", ".git", "hooks/new-file"),
+            ("c", ".husky", "new/nested/file"),
+            ("d", "node_modules", "pkg/index.js"),
+            ("src/e", "../.git", "config"),
+        ] {
+            symlink(target, dir.path().join(link)).unwrap();
+            for tool in WRITE_TOOLS {
+                assert!(
+                    denied(tool, &dir.path().join(link).join(file)),
+                    "{tool} was allowed to write {link}/{file} into {target}"
+                );
+            }
+        }
+    }
+
+    /// Opening a dangling link for writing creates its target, so the
+    /// target counts even though it cannot be canonicalized.
+    #[test]
+    fn a_link_to_a_file_that_does_not_exist_yet_is_followed() {
+        let dir = project();
+        symlink(".git/hooks/not-yet", dir.path().join("one")).unwrap();
+        symlink("one", dir.path().join("two")).unwrap();
+        assert!(denied("FileWrite", &dir.path().join("one")));
+        assert!(denied("FileWrite", &dir.path().join("two")));
+    }
+
+    #[test]
+    fn a_link_cycle_is_denied() {
+        let dir = project();
+        symlink("loop-b", dir.path().join("loop-a")).unwrap();
+        symlink("loop-a", dir.path().join("loop-b")).unwrap();
+        assert!(denied("FileWrite", &dir.path().join("loop-a/file")));
+    }
+
+    /// `..` after a link leaves the link's target, not the link.
+    #[test]
+    fn parent_components_are_applied_after_links() {
+        let dir = project();
+        symlink(".git/hooks", dir.path().join("hooks")).unwrap();
+        assert!(denied("FileWrite", &dir.path().join("hooks/../config")));
+        assert!(!denied("FileWrite", &dir.path().join("hooks/../../src/a")));
+    }
+
+    /// A relative link target starts at the directory that holds the link.
+    #[test]
+    fn relative_link_targets_resolve_from_the_link_directory() {
+        let dir = project();
+        std::fs::create_dir(dir.path().join("other")).unwrap();
+        for (link, target) in [
+            ("src/up", "../.git"),
+            ("dot", "./.git"),
+            ("src/chain-b", "../.git"),
+            ("src/chain-a", "chain-b"),
+            ("src/reenter", "../other/../.git"),
+            ("src/sibling", "../other"),
+        ] {
+            symlink(target, dir.path().join(link)).unwrap();
+        }
+        let root = dir.path().canonicalize().unwrap();
+        for link in ["src/up", "dot", "src/chain-a", "src/reenter"] {
+            assert_eq!(
+                follow_links(&root.join(link).join("config")),
+                Some(root.join(".git/config")),
+                "{link}"
+            );
+            // One file that exists and one that does not.
+            for file in ["config", "new-file"] {
+                let path = dir.path().join(link).join(file);
+                assert!(denied("FileWrite", &path), "{link}/{file} was allowed");
+            }
+        }
+        assert_eq!(
+            follow_links(&root.join("src/sibling/file")),
+            Some(root.join("other/file"))
+        );
+        assert!(!denied("FileWrite", &dir.path().join("src/sibling/file")));
+    }
+
+    #[test]
+    fn a_write_destination_is_the_path_that_was_checked() {
+        let dir = project();
+        symlink(".git", dir.path().join("link")).unwrap();
+        assert!(write_destination(dir.path(), Path::new("link/config")).is_err());
+        assert_eq!(
+            write_destination(dir.path(), Path::new("src/new.rs")),
+            Ok(dir.path().join("src/new.rs"))
+        );
+    }
+
+    /// The single-file tools check the path they open, not only the one the
+    /// permission check saw.
+    #[tokio::test]
+    async fn single_file_tools_check_the_path_they_open() {
+        use crate::tools::{Tool, ToolContext};
+        let dir = project();
+        symlink(".git", dir.path().join("link")).unwrap();
+        let notebook = r#"{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+        std::fs::write(dir.path().join(".git/config"), notebook).unwrap();
+        let path = dir.path().join("link/config");
+        let ctx = ToolContext::minimal(
+            dir.path().to_path_buf(),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        let tools: [(&dyn Tool, serde_json::Value); 4] = [
+            (
+                &crate::tools::file_write::FileWriteTool,
+                serde_json::json!({ "file_path": path, "content": "x" }),
+            ),
+            (
+                &crate::tools::file_edit::FileEditTool,
+                serde_json::json!({ "file_path": path, "old_string": "4", "new_string": "3" }),
+            ),
+            (
+                &crate::tools::multi_edit::MultiEditTool,
+                serde_json::json!({
+                    "file_path": path,
+                    "edits": [{ "old_string": "4", "new_string": "3" }]
+                }),
+            ),
+            (
+                &crate::tools::notebook_edit::NotebookEditTool,
+                serde_json::json!({
+                    "file_path": path,
+                    "edit": { "action": "insert", "cell_index": 0, "source": "x" }
+                }),
+            ),
+        ];
+        for (tool, input) in tools {
+            let result = tool.call(input, &ctx).await;
+            assert!(
+                matches!(result, Err(crate::error::ToolError::PermissionDenied(_))),
+                "{}: {result:?}",
+                tool.name()
+            );
+            let after = std::fs::read_to_string(dir.path().join(".git/config")).unwrap();
+            assert_eq!(after, notebook, "{} changed the file", tool.name());
+        }
+    }
+
+    /// In a linked worktree `.git` is a file that names the repository.
+    #[test]
+    fn the_protected_entry_itself_is_denied() {
+        let dir = project();
+        assert!(denied("FileWrite", &dir.path().join(".git")));
+    }
+
+    #[test]
+    fn relative_paths_resolve_against_the_working_directory() {
+        let dir = project();
+        symlink(".git", dir.path().join("a")).unwrap();
+        assert_eq!(
+            protected_destination(Path::new("a/config"), dir.path()),
+            Some(".git".to_string())
+        );
+        assert_eq!(
+            protected_destination(Path::new("src/new.rs"), dir.path()),
+            None
+        );
+    }
+
+    #[test]
+    fn ordinary_links_and_new_paths_are_still_allowed() {
+        let dir = project();
+        symlink("src", dir.path().join("source")).unwrap();
+        for path in [
+            "source/lib.rs",
+            "src/new/deep/file.rs",
+            ".github/workflows/ci.yml",
+            ".gitignore",
+        ] {
+            assert!(!denied("FileWrite", &dir.path().join(path)), "{path}");
+        }
     }
 }

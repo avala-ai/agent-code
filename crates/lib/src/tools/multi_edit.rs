@@ -192,6 +192,7 @@ impl Tool for MultiEditTool {
             .get("file_path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidInput("'file_path' is required".into()))?;
+        let destination = super::file_write_destination(file_path)?;
 
         let edits = parse_edits(&input)?;
 
@@ -245,7 +246,7 @@ impl Tool for MultiEditTool {
         }
 
         // Write the result.
-        tokio::fs::write(file_path, &content)
+        tokio::fs::write(&destination, &content)
             .await
             .map_err(|e| ToolError::ExecutionFailed(format!("Cannot write {file_path}: {e}")))?;
 

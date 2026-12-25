@@ -260,6 +260,7 @@ impl Tool for FileEditTool {
             .get("file_path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidInput("'file_path' is required".into()))?;
+        let destination = super::file_write_destination(file_path)?;
 
         let old_string = input
             .get("old_string")
@@ -364,7 +365,7 @@ impl Tool for FileEditTool {
             }
         };
 
-        tokio::fs::write(file_path, &new_content)
+        tokio::fs::write(&destination, &new_content)
             .await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to write {file_path}: {e}")))?;
 

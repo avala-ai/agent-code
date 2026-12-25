@@ -9,11 +9,11 @@
 
 use async_trait::async_trait;
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{Tool, ToolContext, ToolResult};
 use crate::error::ToolError;
-use crate::permissions::{PermissionChecker, PermissionDecision};
+use crate::permissions::{PermissionChecker, PermissionDecision, write_destination};
 
 /// Apply a multi-file patch in one tool call.
 pub struct ApplyPatchTool;
@@ -161,9 +161,16 @@ impl Tool for ApplyPatchTool {
             ));
         }
 
+        // Every destination is checked before anything is written, so a
+        // refused patch is not applied in part.
+        let destinations = ops
+            .iter()
+            .map(|op| write_destination(&ctx.cwd, &op.path))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(ToolError::PermissionDenied)?;
+
         let mut report = Vec::new();
-        for op in ops {
-            let abs = resolve_path(&ctx.cwd, &op.path);
+        for (op, abs) in ops.into_iter().zip(destinations) {
             match op.kind {
                 OpKind::Update { hunks } => {
                     let before = tokio::fs::read_to_string(&abs).await.map_err(|e| {
@@ -248,14 +255,6 @@ struct Hunk {
     /// for removals we store the raw body; see apply_hunks.
     old_lines: Vec<String>,
     new_lines: Vec<String>,
-}
-
-fn resolve_path(cwd: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    }
 }
 
 /// Paths referenced by a Begin Patch body (best-effort; empty on parse error).
@@ -542,6 +541,37 @@ mod tests {
 
     fn ctx(cwd: PathBuf) -> ToolContext {
         ToolContext::minimal(cwd, CancellationToken::new())
+    }
+
+    /// The patch is applied in the session's directory, which is not always
+    /// the process working directory that the permission check resolves
+    /// against, so the tool checks the paths it is about to write itself.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn protected_directories_are_checked_in_the_session_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_ne!(dir.path(), std::env::current_dir().unwrap());
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        std::os::unix::fs::symlink(".git", dir.path().join("link")).unwrap();
+        let input = json!({ "patch": "*** Begin Patch\n*** Add File: ok.txt\n+a\n\
+                                      *** Add File: link/new\n+b\n*** End Patch" });
+
+        let result = ApplyPatchTool
+            .call(input, &ctx(dir.path().to_path_buf()))
+            .await;
+
+        assert!(
+            !dir.path().join(".git/new").exists(),
+            "the patch wrote into .git"
+        );
+        assert!(
+            matches!(result, Err(ToolError::PermissionDenied(_))),
+            "{result:?}"
+        );
+        assert!(
+            !dir.path().join("ok.txt").exists(),
+            "a refused patch must not be applied in part"
+        );
     }
 
     /// `get_path` reports only the first file, which is enough for a

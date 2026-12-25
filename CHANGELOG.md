@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`security.disable_bypass_permissions` now takes effect for command-line permission flags** — with the setting on, `--dangerously-skip-permissions` exits with an error, as `SECURITY.md` describes, and so does a `--permission-mode` more permissive than the configured `permissions.default_mode`. Equal or stricter modes are still accepted. This covers every start mode: interactive, `--prompt`, `--serve`, `--acp`, schedules, and subagents.
 - **`security.mcp_server_allowlist` and `security.mcp_server_denylist` now take effect at startup** — servers they exclude are no longer started or contacted, are left out of the system prompt, and are shown as blocked in `/mcp` and `/doctor`. Previously the lists were applied only when a resumed session moved to another project.
 - **`security.disable_skill_shell_execution` now takes effect for every way a skill is loaded** — shell blocks are stripped when the model loads a skill through the `Skill` tool and when a skill runs as a slash command, not only in the TUI composer and workflows.
+- **Protected directories are now enforced on the resolved path** — `FileWrite`, `FileEdit`, `MultiEdit`, `NotebookEdit`, and `ApplyPatch` follow symbolic links and `..` before deciding, so a path that leads into `.git/`, `.husky/`, or `node_modules/` is blocked however it is written. The `.git` file of a linked worktree is covered too.
 
 ### Changed
 
