@@ -83,7 +83,7 @@ Skills are user-defined prompt templates that can contain embedded shell code bl
 disable_skill_shell_execution = true
 ```
 
-When enabled, fenced shell blocks (` ```sh `, ` ```bash `, ` ```shell `, ` ```zsh `) in skill templates are stripped and replaced with a notice. Non-shell code blocks are preserved.
+When enabled, fenced shell blocks in skill templates are stripped and replaced with a notice. This covers backtick and tilde fences of any length whose language is a POSIX or C shell, fish, PowerShell, the Windows command prompt, or a console transcript, in any letter case and with or without attributes. Non-shell code blocks are preserved.
 
 ### Web Fetch Safety
 
