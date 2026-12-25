@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Fixed
+
+- **`security.disable_skill_shell_execution` recognizes every way to write a shell block** — tilde fences, longer fences, a space before the language, uppercase names, attributes, fences in lists and block quotes, and blocks that are never closed. PowerShell, `cmd`, fish, other shells, and console transcripts now count as shell. A block is removed up to its own closing fence, and other code blocks are unchanged.
 
 ## [0.31.1] - 2026-11-29
 

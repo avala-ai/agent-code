@@ -98,7 +98,7 @@ impl Skill {
     /// Expand the skill body, stripping fenced shell blocks if disabled.
     ///
     /// When `disable_shell` is true, any fenced code block with a shell
-    /// language tag (```sh, ```bash, ```shell, ```zsh) is replaced with
+    /// language tag (see `SHELL_TAGS`) is replaced with
     /// a notice that shell execution is disabled.
     pub fn expand_safe(&self, args: Option<&str>, disable_shell: bool) -> String {
         let body = self.expand(args);
@@ -110,22 +110,26 @@ impl Skill {
 }
 
 /// Remove fenced shell code blocks from text.
+///
+/// A block without a closing fence runs to the end of the text. A shell
+/// fence shown inside another kind of block is removed as well: the model
+/// reads it the same way.
 fn strip_shell_blocks(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
-    let mut lines = text.lines().peekable();
+    let mut lines = text.lines();
 
     while let Some(line) = lines.next() {
-        if is_shell_fence(line) {
-            // Skip until closing fence.
-            result.push_str("[Shell execution disabled by security policy]\n");
-            for inner in lines.by_ref() {
-                if inner.trim_start().starts_with("```") {
-                    break;
-                }
-            }
-        } else {
+        let Some(fence) = Fence::parse(line).filter(Fence::is_shell) else {
             result.push_str(line);
             result.push('\n');
+            continue;
+        };
+        result.push_str("[Shell execution disabled by security policy]\n");
+        // "```sh ls```" on one line is inline code and opens no block. Only
+        // backticks have an inline form.
+        let inline = fence.marker.starts_with('`') && fence.info.contains(fence.marker);
+        if !inline {
+            lines.by_ref().find(|inner| fence.is_closed_by(inner));
         }
     }
 
@@ -133,11 +137,141 @@ fn strip_shell_blocks(text: &str) -> String {
 }
 
 fn is_shell_fence(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    trimmed.starts_with("```sh")
-        || trimmed.starts_with("```bash")
-        || trimmed.starts_with("```shell")
-        || trimmed.starts_with("```zsh")
+    Fence::parse(line).is_some_and(|fence| fence.is_shell())
+}
+
+/// Info string languages that mark a block as shell commands: the POSIX and
+/// C shell families and fish, which the Bash tool can start, PowerShell and
+/// the Windows command prompt, and transcripts of any of them.
+const SHELL_TAGS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "ksh",
+    "mksh",
+    "dash",
+    "ash",
+    "csh",
+    "tcsh",
+    "fish",
+    "shell",
+    "shellscript",
+    "powershell",
+    "pwsh",
+    "ps1",
+    "cmd",
+    "bat",
+    "batch",
+    "console",
+    "terminal",
+    "shell-session",
+    "shellsession",
+    "sh-session",
+    "bash-session",
+    "ps1con",
+    "doscon",
+];
+
+/// The opening line of a fenced code block, read as CommonMark does.
+struct Fence<'a> {
+    /// The run of backticks or tildes.
+    marker: &'a str,
+    /// The rest of the line.
+    info: &'a str,
+    /// Block quotes the fence is in.
+    quotes: usize,
+    /// Columns before the fence, from the innermost block quote.
+    indent: usize,
+}
+
+impl<'a> Fence<'a> {
+    fn parse(line: &'a str) -> Option<Self> {
+        let (mut quotes, mut indent, mut rest) = strip_quotes(line);
+        // A fence may be the first thing in a list item.
+        while let Some(item) = strip_list_marker(rest) {
+            let (inner_quotes, inner_indent, inner) = strip_quotes(item);
+            if inner_quotes > 0 {
+                quotes += inner_quotes;
+                indent = inner_indent;
+            } else {
+                indent += rest.len() - item.len() + inner_indent;
+            }
+            rest = inner;
+        }
+        let first = rest.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let info = rest.trim_start_matches(first);
+        let marker = &rest[..rest.len() - info.len()];
+        (marker.len() >= 3).then_some(Self {
+            marker,
+            info,
+            quotes,
+            indent,
+        })
+    }
+
+    fn is_shell(&self) -> bool {
+        let is_tag = |word: &str| {
+            let word = word.to_ascii_lowercase();
+            let word = word
+                .strip_prefix("language-")
+                .or_else(|| word.strip_prefix("lang-"))
+                .unwrap_or(&word);
+            SHELL_TAGS.contains(&word)
+        };
+        let info = self.info.trim();
+        match info.strip_prefix('{') {
+            // `{.sh .numberLines}` or `{bash, echo=FALSE}`.
+            Some(attributes) => attributes
+                .split(|c: char| c.is_whitespace() || matches!(c, ',' | '}'))
+                .any(|word| is_tag(word.trim_start_matches('.'))),
+            None => info
+                .split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '+' | '#'))
+                .next()
+                .is_some_and(is_tag),
+        }
+    }
+
+    /// Whether `line` ends the block. When in doubt it does not, so that no
+    /// part of the block is left behind.
+    fn is_closed_by(&self, line: &str) -> bool {
+        let (quotes, indent, rest) = strip_quotes(line);
+        let rest = rest.trim_end();
+        quotes == self.quotes
+            // Four columns or more is content, unless the block itself sits
+            // that deep in a list.
+            && indent <= self.indent.max(3)
+            && rest.len() >= self.marker.len()
+            && rest.trim_start_matches(&self.marker[..1]).is_empty()
+    }
+}
+
+/// Split off leading white space and `>` markers. Returns the number of
+/// markers, the columns of white space after the last one, and the rest.
+fn strip_quotes(line: &str) -> (usize, usize, &str) {
+    let (mut quotes, mut indent) = (0, 0);
+    for (at, c) in line.char_indices() {
+        match c {
+            '>' => {
+                quotes += 1;
+                indent = 0;
+            }
+            '\t' => indent = (indent / 4 + 1) * 4,
+            c if c.is_whitespace() => indent += 1,
+            _ => return (quotes, indent, &line[at..]),
+        }
+    }
+    (quotes, indent, "")
+}
+
+/// The text after a bullet or a list number, if `text` starts with one.
+fn strip_list_marker(text: &str) -> Option<&str> {
+    let item = text.strip_prefix(['-', '*', '+']).or_else(|| {
+        let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        (after.len() < text.len())
+            .then(|| after.strip_prefix(['.', ')']))
+            .flatten()
+    })?;
+    item.starts_with([' ', '\t']).then_some(item)
 }
 
 /// Registry of loaded skills from bundled, project, and user directories.
@@ -1195,6 +1329,111 @@ disable-model-invocation: true\n\
         let text = "```rust\nfn main() {}\n```\n";
         let result = strip_shell_blocks(text);
         assert!(result.contains("fn main()"));
+    }
+
+    /// Every body holds the line `SECRET` inside a shell block and `after`
+    /// behind it.
+    #[test]
+    fn shell_fence_variants_are_stripped() {
+        for body in [
+            "~~~sh\nSECRET\n~~~\nafter",
+            "``` sh\nSECRET\n```\nafter",
+            "```\tsh\nSECRET\n```\nafter",
+            "```SH\nSECRET\n```\nafter",
+            "```Bash\nSECRET\n```\nafter",
+            "````sh\nSECRET\n````\nafter",
+            "~~~~~ zsh\nSECRET\n~~~~~\nafter",
+            "```bash title=\"x\"\nSECRET\n```\nafter",
+            "```sh {.x}\nSECRET\n```\nafter",
+            "```sh{.x}\nSECRET\n```\nafter",
+            "```bash,linenos\nSECRET\n```\nafter",
+            "```{.sh .numberLines}\nSECRET\n```\nafter",
+            "```{bash, echo=FALSE}\nSECRET\n```\nafter",
+            "```language-bash\nSECRET\n```\nafter",
+            "   ```sh\nSECRET\n   ```\nafter",
+            "- ```sh\n  SECRET\n  ```\nafter",
+            "1. ```sh\n   SECRET\n   ```\nafter",
+            "> ```sh\n> SECRET\n> ```\nafter",
+            "~~~sh ~~~\nSECRET\n~~~\nafter",
+            "```sh\r\nSECRET\r\n```\r\nafter",
+        ] {
+            let result = strip_shell_blocks(body);
+            assert!(!result.contains("SECRET"), "{body:?} gave {result:?}");
+            assert!(result.contains("after"), "{body:?} gave {result:?}");
+        }
+    }
+
+    #[test]
+    fn every_shell_language_is_stripped() {
+        for tag in SHELL_TAGS {
+            let result = strip_shell_blocks(&format!("```{tag}\nSECRET\n```\nafter"));
+            assert!(!result.contains("SECRET"), "{tag}");
+            assert!(result.contains("after"), "{tag}");
+        }
+    }
+
+    /// A block ends at a fence of the same character that is at least as
+    /// long, has no info string, and is not indented into the content.
+    #[test]
+    fn only_a_matching_fence_closes_a_shell_block() {
+        for body in [
+            "````sh\n```\nSECRET\n````\nafter",
+            "```sh\n~~~\nSECRET\n```\nafter",
+            "~~~sh\n```\nSECRET\n~~~\nafter",
+            "```sh\n```text\nSECRET\n```\nafter",
+            "```sh\n    ```\nSECRET\n```\nafter",
+            "```sh\n> ```\nSECRET\n```\nafter",
+            "```sh\nSECRET\n`````\nafter",
+        ] {
+            let result = strip_shell_blocks(body);
+            assert!(!result.contains("SECRET"), "{body:?} gave {result:?}");
+            assert!(result.contains("after"), "{body:?} gave {result:?}");
+        }
+    }
+
+    #[test]
+    fn an_unclosed_shell_block_is_stripped_to_the_end() {
+        for body in ["before\n```sh\nSECRET", "before\n````sh\nx\n```\nSECRET\n"] {
+            let result = strip_shell_blocks(body);
+            assert!(result.starts_with("before\n"), "{result:?}");
+            assert!(!result.contains("SECRET"), "{body:?} gave {result:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_block_inside_another_block_is_stripped() {
+        let result = strip_shell_blocks("````markdown\nkeep\n```sh\nSECRET\n```\n````\nafter\n");
+        assert!(!result.contains("SECRET"));
+        assert!(result.starts_with("````markdown\nkeep\n"));
+        assert!(result.ends_with("\n````\nafter\n"));
+    }
+
+    /// Code on the fence line itself is inline code, not the start of a
+    /// block, so only that line goes.
+    #[test]
+    fn inline_shell_code_does_not_swallow_the_rest() {
+        let result = strip_shell_blocks("```sh SECRET```\nafter\n");
+        assert!(!result.contains("SECRET"), "{result:?}");
+        assert!(result.contains("after"), "{result:?}");
+    }
+
+    #[test]
+    fn other_text_is_unchanged() {
+        for body in [
+            "```python\nprint(1)\n```\n",
+            "```text\nsh\n```\n",
+            "```\nplain\n```\n",
+            "~~~\nplain\n~~~\n",
+            "````python\n```\nx\n````\n",
+            "```python title=\"sh\"\nx\n```\n",
+            "```{.python file=\"run.sh\"}\nx\n```\n",
+            "```shader\nx\n```\n",
+            "``sh`` and `bash` are shells\n",
+            "~~struck~~ sh\n",
+            "- item\n> quote\n",
+        ] {
+            assert_eq!(strip_shell_blocks(body), body);
+        }
     }
 
     // ---- validate_skill_file ----

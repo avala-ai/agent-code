@@ -60,7 +60,7 @@ Skills from untrusted sources may contain embedded shell blocks. Disable them:
 disable_skill_shell_execution = true
 ```
 
-Shell blocks in skill templates are stripped. Non-shell code blocks are preserved.
+Shell blocks in skill templates are stripped, including PowerShell, `cmd` and console transcripts, with backtick or tilde fences. Non-shell code blocks are preserved.
 
 ## MCP Server Security
 
