@@ -419,7 +419,7 @@ mod tests {
             "fd00:ec2::254",
         ] {
             let resolver = FakeResolver::new(&[("site.test", &[&[address]])]);
-            let result = fetch(PUBLIC_ONLY, resolver, "http://site.test/").await;
+            let result = fetch(PUBLIC_ONLY, resolver, "https://site.test/").await;
             assert_refused(result, address);
         }
     }
@@ -428,7 +428,7 @@ mod tests {
     async fn one_local_answer_is_enough_to_refuse() {
         let resolver = FakeResolver::new(&[("site.test", &[&["1.1.1.1", "10.0.0.1"]])]);
         assert_refused(
-            fetch(PUBLIC_ONLY, resolver, "http://site.test/").await,
+            fetch(PUBLIC_ONLY, resolver, "https://site.test/").await,
             "mixed answers",
         );
     }
