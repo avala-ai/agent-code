@@ -24,7 +24,7 @@ Or add it to your config file:
 - Check your internet connection
 - Verify the API base URL: `agent --dump-system-prompt 2>&1 | head -1`
 - For local models (Ollama): ensure the server is running (`ollama serve`)
-- For corporate proxies: set `HTTPS_PROXY` environment variable
+- For corporate proxies: set `HTTPS_PROXY` environment variable. `WebFetch` uses the proxy only with `web_fetch_allow_local = true` under `[security]`
 
 ### Rate limited (429)
 

@@ -50,6 +50,7 @@ fn ctx() -> ToolContext {
         active_call_id: None,
         subagent_api_defaults: None,
         live_plan_mode: None,
+        security: Arc::default(),
         session_id: None,
     }
 }

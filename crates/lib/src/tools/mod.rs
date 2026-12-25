@@ -385,6 +385,11 @@ pub struct ToolContext {
     /// is only the snapshot taken when this context was built and lags
     /// one agent-loop iteration.
     pub live_plan_mode: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// The session's `[security]` settings, for tools whose behavior
+    /// they govern. Every context built from a running engine carries
+    /// the engine's settings, including the parallel and streaming
+    /// read-only paths; test contexts use the defaults.
+    pub security: Arc<crate::config::SecurityConfig>,
     /// Session id of the owning engine, for session-scoped tool state
     /// (e.g. the active-plan pointer, so a session resumed in a new
     /// process finds its plan). `None` in minimal/test contexts falls
@@ -428,6 +433,7 @@ impl ToolContext {
             active_call_id: None,
             subagent_api_defaults: None,
             live_plan_mode: None,
+            security: Arc::default(),
             session_id: None,
         }
     }
@@ -475,6 +481,7 @@ impl ToolContext {
             active_call_id: Some(call_id.into()),
             subagent_api_defaults: self.subagent_api_defaults.clone(),
             live_plan_mode: self.live_plan_mode.clone(),
+            security: self.security.clone(),
             session_id: self.session_id.clone(),
         }
     }

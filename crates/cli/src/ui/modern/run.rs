@@ -99,13 +99,10 @@ fn mcp_needs_reconnect(
     // being dispatched — nothing consults these lists at call time — so
     // a server this project excludes has to lose its connection here or
     // it stays callable.
-    let excluded = |name: &String| {
-        let denied = after_policy.mcp_server_denylist.iter().any(|d| d == name);
-        let not_allowed = !after_policy.mcp_server_allowlist.is_empty()
-            && !after_policy.mcp_server_allowlist.iter().any(|a| a == name);
-        denied || not_allowed
-    };
-    if before.keys().any(excluded) {
+    if before
+        .keys()
+        .any(|name| !after_policy.allows_mcp_server(name))
+    {
         return true;
     }
     // `command` is what makes an entry stdio; a `url` server is reached
@@ -268,23 +265,25 @@ async fn next_terminal_event(
 /// Whether moving from `current` to `candidate` relaxes the default.
 ///
 /// Only used to decide what a project that forbids bypassing will accept
-/// from the command line: a stricter default is always allowed through,
-/// a more permissive one is refused. `Deny` is the strictest, then `Ask`,
-/// then the edit-accepting modes, then `Allow`.
-fn loosens(
+/// from the command line, at startup and on a cross-project resume: a
+/// stricter default is always allowed through, a more permissive one is
+/// refused. `Deny` and `Plan` are the strictest, then `Ask`, then the
+/// edit-accepting modes, then `Allow`.
+pub(crate) fn loosens(
     candidate: agent_code_lib::config::PermissionMode,
     current: agent_code_lib::config::PermissionMode,
 ) -> bool {
     use agent_code_lib::config::PermissionMode as M;
     fn rank(m: M) -> u8 {
         match m {
-            M::Deny => 0,
-            // Plan blocks writes, so it sits with the asking modes.
-            M::Plan => 1,
-            M::Ask => 2,
-            M::AcceptEdits => 3,
-            M::Auto => 4,
-            M::Allow => 5,
+            // The checker denies the same calls in both. Read-only
+            // subagents start with `--permission-mode plan`, which has to
+            // keep working where the configured default is `deny`.
+            M::Deny | M::Plan => 0,
+            M::Ask => 1,
+            M::AcceptEdits => 2,
+            M::Auto => 3,
+            M::Allow => 4,
         }
     }
     rank(candidate) > rank(current)
@@ -342,11 +341,9 @@ impl CliPermissionOverride {
         // `--dangerously-skip-permissions`. Checking after the mode had
         // been assigned blocked only half of it.
         //
-        // Deliberately stricter than startup, which applies that flag
-        // before any project's lock has been read. Carrying a bypass
-        // *into* a project that forbids it is the case this path creates,
-        // and refusing it is the only answer that keeps the lock
-        // meaningful.
+        // Startup exits with an error for the same flags. Here the
+        // session is already running, so a refused override is dropped
+        // and the destination's own default stands.
         // A locked destination refuses overrides that *loosen* it. It is
         // not a reason to drop restrictive ones: returning early here
         // discarded `--permission-mode deny` too, which left the
@@ -627,8 +624,8 @@ fn finish_cwd_adoption(
     // dropping proxies costs a restart to get them back, keeping the
     // wrong ones leaves another project's servers reachable.
     let drop_mcp = mcp_needs_reconnect(
-        &eng.state().config.mcp_servers,
-        &cfg.mcp_servers,
+        &eng.state().config.permitted_mcp_servers(),
+        &cfg.permitted_mcp_servers(),
         &cfg.security,
     );
     let dropped_mcp = eng.adopt_project(&project_root, cfg.clone(), drop_mcp);
