@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Changed
+
+- **`WebFetch` connects only to public addresses by default** — it accepts only `http` and `https` URLs, checks the address every name resolves to, connects to that same address, and repeats the check for each redirect. To fetch from servers on your machine or private network, or through a system proxy (`HTTPS_PROXY`), set `web_fetch_allow_local = true` under `[security]`. Link-local and instance metadata addresses are refused with either setting.
+- **Library:** `ToolContext` has a new `security` field.
 
 ## [0.31.1] - 2026-11-29
 

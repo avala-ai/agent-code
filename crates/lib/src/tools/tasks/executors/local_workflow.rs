@@ -102,6 +102,7 @@ impl TaskExecutor for LocalWorkflowExecutor {
             active_call_id: None,
             subagent_api_defaults: ctx.subagent_api_defaults.clone(),
             live_plan_mode: None,
+            security: Arc::default(),
             session_id: None,
         };
 
