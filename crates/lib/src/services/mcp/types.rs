@@ -144,8 +144,9 @@ fn resolve_executable(
     }
     #[cfg(windows)]
     {
-        // The agent's own `PATH` is searched here even when the child does
-        // not inherit it, so the list cannot change the result.
+        // `Command` looks the program up along the agent's own `PATH` even
+        // when the child does not inherit it, so the list changes what the
+        // child receives (`child_env::restrict`) but not which file runs.
         let _ = env_allowlist;
         resolve_executable_windows(command, launch_cwd, env)
     }
@@ -257,7 +258,6 @@ fn resolve_executable_windows(
     command: &str,
     launch_cwd: &std::path::Path,
     env: &std::collections::HashMap<String, String>,
-    env_allowlist: &[String],
 ) -> Option<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
 
@@ -875,6 +875,28 @@ mod binding_tests {
                 "{command}"
             );
         }
+    }
+
+    /// Withholding `PATH` from the child does not stop `Command` from
+    /// searching the agent's own, so the grant stays bound to that file.
+    #[cfg(windows)]
+    #[test]
+    fn a_withheld_path_still_locates_the_program() {
+        let bin = tempfile::tempdir().unwrap();
+        std::fs::write(bin.path().join("listed-srv.exe"), "MZ").unwrap();
+        let _guard = crate::test_support::EnvGuard::set("PATH", Path::new(&path_with(bin.path())));
+
+        let resolved = resolve_executable(
+            "listed-srv",
+            Path::new("/"),
+            &HashMap::new(),
+            &["SystemRoot".to_string()],
+        );
+        assert!(resolved.is_some());
+        assert_eq!(
+            resolved,
+            bin.path().join("listed-srv.exe").canonicalize().ok()
+        );
     }
 
     /// `connect_stdio` applies the environment in this order, so it has

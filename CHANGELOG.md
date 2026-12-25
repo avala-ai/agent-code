@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`security.env_allowlist` now takes effect** — when the list is set, shell commands, the REPL, language checks, plugin executables, hooks, and stdio MCP servers inherit only the listed variables. An MCP server's own `env` and the `AGENT_CODE_HOOK_*` variables are always passed. The list is used exactly as written, so include `PATH`. An empty list still passes everything.
+- **`security.env_allowlist` now takes effect** — when the list is set, shell commands, the REPL, language checks, plugin executables, hooks, and stdio MCP servers inherit only the listed variables. An MCP server's own `env` and the `AGENT_CODE_HOOK_*` variables are always passed. The list is used exactly as written, so include `PATH` (on Windows also `SystemRoot`, `PATHEXT` and `COMSPEC`; names there are matched without regard to case). An empty list still passes everything.
 
 ### Changed
 

@@ -129,7 +129,9 @@ pub struct SecurityConfig {
     /// Environment variables passed on to the commands, hooks and MCP
     /// servers the agent starts. Empty means all of them. A non-empty
     /// list is complete: nothing is added to it, so it should name
-    /// `PATH`. Variables a server's own `env` sets are always passed.
+    /// `PATH`, and on Windows, where names are matched without regard to
+    /// case, also `SystemRoot`, `PATHEXT` and `COMSPEC`. Variables a
+    /// server's own `env` sets are always passed.
     #[serde(default)]
     pub env_allowlist: Vec<String>,
     /// Disable inline shell execution within skill templates.
