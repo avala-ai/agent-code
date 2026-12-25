@@ -146,6 +146,11 @@ pub struct SecurityConfig {
     /// Disable inline shell execution within skill templates.
     #[serde(default)]
     pub disable_skill_shell_execution: bool,
+    /// Let WebFetch reach servers on this machine and on private networks,
+    /// and use the system proxy. By default it connects directly, and only
+    /// to public addresses.
+    #[serde(default)]
+    pub web_fetch_allow_local: bool,
 }
 
 impl SecurityConfig {
