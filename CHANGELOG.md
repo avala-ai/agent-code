@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes yet.*
+### Fixed
+
+- **`security.disable_bypass_permissions` now takes effect for command-line permission flags** — with the setting on, `--dangerously-skip-permissions` exits with an error, as `SECURITY.md` describes, and so does a `--permission-mode` more permissive than the configured `permissions.default_mode`. Equal or stricter modes are still accepted. This covers every start mode: interactive, `--prompt`, `--serve`, `--acp`, schedules, and subagents.
 
 ## [0.31.1] - 2026-11-29
 
