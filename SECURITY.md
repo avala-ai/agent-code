@@ -157,7 +157,9 @@ disable_skill_shell_execution = true
 mcp_server_allowlist = ["github", "filesystem"]
 mcp_server_denylist = []
 
-# Restrict which env vars the agent can read
+# Pass only these environment variables to commands, hooks and MCP servers.
+# Nothing is added to the list, so include PATH (on Windows also SystemRoot,
+# PATHEXT and COMSPEC).
 env_allowlist = ["PATH", "HOME", "SHELL"]
 
 # Allow access to directories outside the project

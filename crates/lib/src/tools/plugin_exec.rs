@@ -77,7 +77,7 @@ impl Tool for PluginExecTool {
     async fn call(
         &self,
         input: serde_json::Value,
-        _ctx: &ToolContext,
+        ctx: &ToolContext,
     ) -> Result<ToolResult, ToolError> {
         let input_str = serde_json::to_string(&input).unwrap_or_default();
 
@@ -87,7 +87,9 @@ impl Tool for PluginExecTool {
             self.binary_path.display()
         );
 
-        let output = Command::new(&self.binary_path)
+        let mut command = Command::new(&self.binary_path);
+        crate::services::child_env::restrict(command.as_std_mut(), &ctx.security.env_allowlist);
+        let output = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

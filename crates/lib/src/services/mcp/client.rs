@@ -79,7 +79,13 @@ impl McpClient {
 
         let transport = match &self.config.transport {
             McpTransport::Stdio { command, args } => {
-                McpTransportConnection::connect_stdio(command, args, &self.config.env).await?
+                McpTransportConnection::connect_stdio(
+                    command,
+                    args,
+                    &self.config.env,
+                    &self.config.env_allowlist,
+                )
+                .await?
             }
             McpTransport::Sse { url } => McpTransportConnection::connect_sse(url).await?,
         };
@@ -318,6 +324,7 @@ mod tests {
             },
             name: "test".to_string(),
             env: Default::default(),
+            env_allowlist: Vec::new(),
         });
         let err = client.reconnect_with_backoff(0).await.unwrap_err();
         assert!(

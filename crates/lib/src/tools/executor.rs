@@ -1338,6 +1338,7 @@ mod session_allow_tests {
             transport,
             name: "foo".to_string(),
             env: std::collections::HashMap::new(),
+            env_allowlist: Vec::new(),
         };
 
         let original = server(McpTransport::Stdio {

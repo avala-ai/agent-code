@@ -118,6 +118,21 @@ disable_bypass_permissions = true
 
 When set, the flag is rejected with an error. `--permission-mode` is also rejected if the requested mode is more permissive than `permissions.default_mode`; equal or stricter modes still work.
 
+## Environment Variables
+
+By default, the processes agent-code starts inherit its whole environment. Set `env_allowlist` to pass on only the variables you name:
+
+```toml
+[security]
+env_allowlist = ["PATH", "HOME", "SHELL"]
+```
+
+- Applies to shell commands (including background commands and `!` commands), the REPL, language checks, plugin executables, shell hooks, and stdio MCP servers, with or without the sandbox.
+- The list is used exactly as written. Include `PATH`, or programs outside the system default path are not found. On Windows, names are matched without regard to case, and you should also list `SystemRoot`, `PATHEXT` and `COMSPEC`: many programs do not start without them.
+- Variables set in an MCP server's own `env`, and the `AGENT_CODE_HOOK_*` variables given to hooks, are always passed.
+- Subagents and scheduled runs are agent-code processes that need your provider credentials. They keep the full environment and apply the list to the processes they start.
+- The API key helper and agent-code's own `git`, search, editor, and browser calls are not restricted.
+
 ## Full Enterprise Config
 
 ```toml

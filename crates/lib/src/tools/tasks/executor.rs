@@ -98,6 +98,8 @@ pub struct TaskContext {
     /// dispatch site that hasn't wired config yet preserves today's
     /// behavior; the production driver threads the real flag in.
     pub disable_skill_shell: bool,
+    /// Mirror of `security.env_allowlist` for shell tasks.
+    pub env_allowlist: Vec<String>,
     /// Config-level provider defaults for spawned subagents (mirror of
     /// the `[api]` `subagent_*` keys — see
     /// [`crate::tools::ToolContext::subagent_api_defaults`]). `None`
@@ -114,6 +116,7 @@ impl TaskContext {
             task_manager: None,
             subagent_colors: None,
             disable_skill_shell: false,
+            env_allowlist: Vec::new(),
             subagent_api_defaults: None,
         }
     }

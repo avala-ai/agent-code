@@ -1753,6 +1753,7 @@ pub(super) async fn event_loop(
                     match shell_passthrough::run_and_capture(
                         &cmd,
                         &cwd,
+                        &eng.state().config.security.env_allowlist,
                         move |line| {
                             if let Ok(mut g) = out_l.lock() {
                                 g.push(line.to_string());

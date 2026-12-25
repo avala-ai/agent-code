@@ -264,14 +264,17 @@ impl TaskManager {
         }
     }
 
-    /// Spawn a background shell command.
+    /// Spawn a background shell command. `env_allowlist` is
+    /// `security.env_allowlist`.
     pub async fn spawn_shell(
         &self,
         command: &str,
         description: &str,
         cwd: &Path,
+        env_allowlist: &[String],
     ) -> Result<TaskId, String> {
         let mut cmd = tokio::process::Command::new("bash");
+        crate::services::child_env::restrict(cmd.as_std_mut(), env_allowlist);
         cmd.arg("-c").arg(command).current_dir(cwd);
         let payload = TaskPayload::LocalShell {
             command: command.to_string(),
@@ -1081,7 +1084,7 @@ mod tests {
     async fn spawn_shell_completes_and_surfaces_exactly_once() {
         let mgr = TaskManager::new();
         let id = mgr
-            .spawn_shell("echo hello", "echo", Path::new("."))
+            .spawn_shell("echo hello", "echo", Path::new("."), &[])
             .await
             .unwrap();
 
@@ -1280,7 +1283,7 @@ mod tests {
 
         let mgr = TaskManager::new();
         let id = mgr
-            .spawn_shell(&cmd, "sleeper", Path::new("."))
+            .spawn_shell(&cmd, "sleeper", Path::new("."), &[])
             .await
             .unwrap();
         // Let the process actually start.

@@ -276,11 +276,12 @@ impl Tool for BashTool {
 
         // Background execution: spawn and return immediately.
         if run_in_background {
-            return run_background(command, &ctx.cwd, ctx.task_manager.as_ref()).await;
+            return run_background(command, ctx).await;
         }
 
         // Build the base bash command.
         let mut base = Command::new("bash");
+        crate::services::child_env::restrict(base.as_std_mut(), &ctx.security.env_allowlist);
         base.arg("-c")
             .arg(command)
             .current_dir(&ctx.cwd)
@@ -398,15 +399,11 @@ pub(crate) fn effective_timeout_ms(input: &serde_json::Value) -> u64 {
         .min(600_000)
 }
 
-async fn run_background(
-    command: &str,
-    cwd: &std::path::Path,
-    task_mgr: Option<&std::sync::Arc<crate::services::background::TaskManager>>,
-) -> Result<ToolResult, ToolError> {
+async fn run_background(command: &str, ctx: &ToolContext) -> Result<ToolResult, ToolError> {
     let default_mgr = crate::services::background::TaskManager::new();
-    let task_mgr = task_mgr.map(|m| m.as_ref()).unwrap_or(&default_mgr);
+    let task_mgr = ctx.task_manager.as_deref().unwrap_or(&default_mgr);
     let task_id = task_mgr
-        .spawn_shell(command, command, cwd)
+        .spawn_shell(command, command, &ctx.cwd, &ctx.security.env_allowlist)
         .await
         .map_err(|e| ToolError::ExecutionFailed(format!("Background spawn failed: {e}")))?;
 

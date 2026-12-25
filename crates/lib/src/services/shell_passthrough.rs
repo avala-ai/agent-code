@@ -59,14 +59,18 @@ pub fn capture_lines<R: Read>(
 ///
 /// Output is captured up to `MAX_CAPTURE_BYTES`. The `on_stdout` and
 /// `on_stderr` callbacks are called for each line as it arrives (for
-/// real-time terminal streaming).
+/// real-time terminal streaming). `env_allowlist` is
+/// `security.env_allowlist`: the output becomes part of the conversation.
 pub fn run_and_capture(
     cmd: &str,
     cwd: &Path,
+    env_allowlist: &[String],
     mut on_stdout: impl FnMut(&str),
     mut on_stderr: impl FnMut(&str),
 ) -> Result<CapturedOutput, String> {
-    let mut child = Command::new("bash")
+    let mut command = Command::new("bash");
+    super::child_env::restrict(&mut command, env_allowlist);
+    let mut child = command
         .arg("-c")
         .arg(cmd)
         .current_dir(cwd)
@@ -355,7 +359,7 @@ mod tests {
     )]
     fn captures_stdout_from_echo() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("echo hello_e2e", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("echo hello_e2e", &dir, &[], |_| {}, |_| {}).unwrap();
 
         assert_eq!(result.text, "hello_e2e\n");
         assert!(!result.truncated);
@@ -369,7 +373,7 @@ mod tests {
     )]
     fn captures_stderr() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("echo err_msg >&2", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("echo err_msg >&2", &dir, &[], |_| {}, |_| {}).unwrap();
 
         assert!(result.text.contains("err_msg"));
         assert!(!result.truncated);
@@ -385,6 +389,7 @@ mod tests {
         let result = run_and_capture(
             "echo stdout_line && echo stderr_line >&2",
             &dir,
+            &[],
             |_| {},
             |_| {},
         )
@@ -401,7 +406,7 @@ mod tests {
     )]
     fn captures_multiline_output() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("printf 'a\\nb\\nc\\n'", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("printf 'a\\nb\\nc\\n'", &dir, &[], |_| {}, |_| {}).unwrap();
 
         assert_eq!(result.text, "a\nb\nc\n");
         assert!(!result.truncated);
@@ -414,7 +419,7 @@ mod tests {
     )]
     fn handles_empty_output_command() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("true", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("true", &dir, &[], |_| {}, |_| {}).unwrap();
 
         assert!(result.text.is_empty());
         assert!(!result.truncated);
@@ -428,7 +433,7 @@ mod tests {
     )]
     fn captures_nonzero_exit_code() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("exit 42", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("exit 42", &dir, &[], |_| {}, |_| {}).unwrap();
 
         assert_eq!(result.exit_code, Some(42));
     }
@@ -442,7 +447,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::write(tmp.path().join("marker.txt"), "found_it").unwrap();
 
-        let result = run_and_capture("cat marker.txt", tmp.path(), |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("cat marker.txt", tmp.path(), &[], |_| {}, |_| {}).unwrap();
 
         assert!(result.text.contains("found_it"));
     }
@@ -460,6 +465,7 @@ mod tests {
         let _ = run_and_capture(
             "echo out1 && echo out2 && echo err1 >&2",
             &dir,
+            &[],
             |line| stdout_lines.push(line.to_string()),
             |line| stderr_lines.push(line.to_string()),
         );
@@ -479,6 +485,7 @@ mod tests {
         let result = run_and_capture(
             "for i in $(seq 1 1000); do printf '%0100d\\n' $i; done",
             &dir,
+            &[],
             |_| {},
             |_| {},
         )
@@ -502,6 +509,7 @@ mod tests {
         let result = run_and_capture(
             "nonexistent_command_xyz123 2>&1 || true",
             &dir,
+            &[],
             |_| {},
             |_| {},
         )
@@ -525,7 +533,8 @@ mod tests {
     )]
     fn full_pipeline_echo_to_context_message() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("echo integration_test_marker", &dir, |_| {}, |_| {}).unwrap();
+        let result =
+            run_and_capture("echo integration_test_marker", &dir, &[], |_| {}, |_| {}).unwrap();
         let msg = build_context_message("echo integration_test_marker", &result).unwrap();
 
         if let Message::User(u) = &msg {
@@ -548,7 +557,7 @@ mod tests {
     )]
     fn full_pipeline_empty_command_no_message() {
         let dir = std::env::temp_dir();
-        let result = run_and_capture("true", &dir, |_| {}, |_| {}).unwrap();
+        let result = run_and_capture("true", &dir, &[], |_| {}, |_| {}).unwrap();
         let msg = build_context_message("true", &result);
 
         assert!(msg.is_none());
@@ -564,6 +573,7 @@ mod tests {
         let result = run_and_capture(
             "for i in $(seq 1 2000); do printf '%0100d\\n' $i; done",
             &dir,
+            &[],
             |_| {},
             |_| {},
         )

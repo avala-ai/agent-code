@@ -8514,7 +8514,7 @@ mod tests {
         // 1) A quick shell task: spawn, wait for completion, read its
         //    output via `/tasks output <id>`.
         let echo_id = mgr
-            .spawn_shell("echo hello-from-task", "echo", &cwd)
+            .spawn_shell("echo hello-from-task", "echo", &cwd, &[])
             .await
             .expect("spawn echo task");
         // Poll until the task reaches a terminal state.
@@ -8543,7 +8543,7 @@ mod tests {
         // 2) A long-running task: `/tasks kill <id>` terminates it and
         //    flips its status to Killed.
         let sleep_id = mgr
-            .spawn_shell("sleep 60", "sleep", &cwd)
+            .spawn_shell("sleep 60", "sleep", &cwd, &[])
             .await
             .expect("spawn sleep task");
         let killed = run_tasks_command(&mgr, Some(&format!("kill {sleep_id}"))).await;

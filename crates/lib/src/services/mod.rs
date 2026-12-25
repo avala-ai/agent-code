@@ -8,6 +8,7 @@ pub mod background;
 pub mod bridge;
 pub mod budget;
 pub mod cache_tracking;
+pub mod child_env;
 pub mod compact;
 pub mod context_collapse;
 pub mod coordinator;

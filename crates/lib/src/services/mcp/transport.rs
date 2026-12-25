@@ -37,8 +37,10 @@ impl McpTransportConnection {
         command: &str,
         args: &[String],
         env: &HashMap<String, String>,
+        env_allowlist: &[String],
     ) -> Result<Self, String> {
         let mut cmd = Command::new(command);
+        crate::services::child_env::restrict(cmd.as_std_mut(), env_allowlist);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

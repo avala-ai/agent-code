@@ -96,7 +96,12 @@ impl Tool for LspTool {
                     }
                 };
 
-                let output = tokio::process::Command::new(cmd)
+                let mut command = tokio::process::Command::new(cmd);
+                crate::services::child_env::restrict(
+                    command.as_std_mut(),
+                    &ctx.security.env_allowlist,
+                );
+                let output = command
                     .args(&args)
                     .current_dir(&ctx.cwd)
                     .output()

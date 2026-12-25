@@ -14,12 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`security.disable_skill_shell_execution` now takes effect for every way a skill is loaded** — shell blocks are stripped when the model loads a skill through the `Skill` tool and when a skill runs as a slash command, not only in the TUI composer and workflows.
 - **Protected directories are now enforced on the resolved path** — `FileWrite`, `FileEdit`, `MultiEdit`, `NotebookEdit`, and `ApplyPatch` follow symbolic links and `..` before deciding, so a path that leads into `.git/`, `.husky/`, or `node_modules/` is blocked however it is written. The `.git` file of a linked worktree is covered too.
 - **`security.disable_skill_shell_execution` recognizes every way to write a shell block** — tilde fences, longer fences, a space before the language, uppercase names, attributes, fences in lists and block quotes, and blocks that are never closed. PowerShell, `cmd`, fish, other shells, and console transcripts now count as shell. A block is removed up to its own closing fence, and other code blocks are unchanged.
+- **`security.env_allowlist` now takes effect** — when the list is set, shell commands, the REPL, language checks, plugin executables, hooks, and stdio MCP servers inherit only the listed variables. An MCP server's own `env` and the `AGENT_CODE_HOOK_*` variables are always passed. The list is used exactly as written, so include `PATH` (on Windows also `SystemRoot`, `PATHEXT` and `COMSPEC`; names there are matched without regard to case). An empty list still passes everything.
 
 ### Changed
 
 - **Library:** `Skill::expand` is no longer public; use `Skill::expand_safe`, which takes the shell setting explicitly. `ToolContext` has a new `security` field.
 - **`WebFetch` connects only to public addresses by default** — it accepts only `http` and `https` URLs, checks the address every name resolves to, connects to that same address, and repeats the check for each redirect. To fetch from servers on your machine or private network, or through a system proxy (`HTTPS_PROXY`), set `web_fetch_allow_local = true` under `[security]`. Link-local and instance metadata addresses are refused with either setting.
 - **Library:** `ToolContext` has a new `security` field.
+- **Library API** — `TaskManager::spawn_shell`, `shell_passthrough::run_and_capture`, `HookRegistry::run_hooks`, and `McpTransportConnection::connect_stdio` take the environment allowlist, and `McpServerConfig`, `TaskContext`, and `ToolContext` carry the matching settings.
 
 ## [0.31.1] - 2026-11-29
 
