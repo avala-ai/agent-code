@@ -1613,7 +1613,8 @@ pub fn execute(input: &str, engine: &mut QueryEngine) -> CommandResult {
                 println!("No MCP servers configured.");
             } else {
                 println!("{server_count} MCP server(s) configured:");
-                for (name, entry) in &engine.state().config.mcp_servers {
+                let config = &engine.state().config;
+                for (name, entry) in &config.mcp_servers {
                     let transport = if entry.command.is_some() {
                         "stdio"
                     } else if entry.url.is_some() {
@@ -1621,7 +1622,12 @@ pub fn execute(input: &str, engine: &mut QueryEngine) -> CommandResult {
                     } else {
                         "unknown"
                     };
-                    println!("  {name} ({transport})");
+                    let blocked = if config.security.allows_mcp_server(name) {
+                        ""
+                    } else {
+                        " — blocked by [security] config"
+                    };
+                    println!("  {name} ({transport}){blocked}");
                 }
             }
             CommandResult::Handled

@@ -946,7 +946,12 @@ async fn async_main() -> anyhow::Result<()> {
     }
 
     // Connect configured MCP servers and register their tools.
-    for (name, entry) in &config.mcp_servers {
+    for name in config.mcp_servers.keys() {
+        if !config.security.allows_mcp_server(name) {
+            tracing::warn!("MCP server '{name}' not connected: blocked by [security] config");
+        }
+    }
+    for (name, entry) in &config.permitted_mcp_servers() {
         let transport = if let Some(ref cmd) = entry.command {
             agent_code_lib::services::mcp::McpTransport::Stdio {
                 command: cmd.clone(),
