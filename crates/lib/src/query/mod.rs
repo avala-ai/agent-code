@@ -1659,6 +1659,9 @@ impl QueryEngine {
                                                     Some(self.denial_tracker.clone());
                                                 let live_plan_mode =
                                                     Some(self.live_plan_mode.clone());
+                                                let security = std::sync::Arc::new(
+                                                    self.state.config.security.clone(),
+                                                );
                                                 let session_id =
                                                     Some(self.state.session_id.clone());
                                                 let handle = tokio::spawn(async move {
@@ -1687,6 +1690,7 @@ impl QueryEngine {
                                                                 active_call_id,
                                                                 subagent_api_defaults: None,
                                                                 live_plan_mode,
+                                                                security,
                                                                 session_id,
                                                             },
                                                         )
@@ -1960,6 +1964,7 @@ impl QueryEngine {
                     ),
                 ),
                 live_plan_mode: Some(self.live_plan_mode.clone()),
+                security: std::sync::Arc::new(self.state.config.security.clone()),
                 session_id: Some(self.state.session_id.clone()),
             };
 

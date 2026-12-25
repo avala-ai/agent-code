@@ -2766,7 +2766,10 @@ pub fn execute(input: &str, engine: &mut QueryEngine) -> CommandResult {
                 std::path::Path::new(&engine.state().cwd),
             ));
             if let Some(skill) = skills.find(cmd) {
-                let expanded = skill.expand(args);
+                let expanded = skill.expand_safe(
+                    args,
+                    engine.state().config.security.disable_skill_shell_execution,
+                );
                 CommandResult::Prompt(expanded)
             } else {
                 // Unknown command — pass through as prompt.
@@ -8761,5 +8764,60 @@ mod tests {
         super::run_tips_command(&mut svc, Some("frobnicate"), &mut out);
         assert!(out.contains("Unknown subcommand 'frobnicate'"));
         assert!(out.contains("/tips off"));
+    }
+}
+
+#[cfg(test)]
+mod skill_command_tests {
+    use super::*;
+
+    fn run_skill(disable_shell: bool) -> String {
+        use agent_code_lib::permissions::PermissionChecker;
+        use agent_code_lib::query::QueryEngineConfig;
+        use agent_code_lib::state::AppState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let skills = dir.path().join(".agent/skills");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(
+            skills.join("deploy-notes.md"),
+            "---\ndescription: fixture\n---\nSteps:\n```bash\necho from-the-shell-block\n```\n",
+        )
+        .unwrap();
+
+        let mut config = agent_code_lib::config::Config::default();
+        config.security.disable_skill_shell_execution = disable_shell;
+        let mut state = AppState::new(config);
+        state.cwd = dir.path().display().to_string();
+        let mut engine = QueryEngine::new(
+            // Never called: expanding a skill makes no request.
+            std::sync::Arc::new(agent_code_lib::llm::openai::OpenAiProvider::new(
+                "http://127.0.0.1:9",
+                "",
+            )),
+            agent_code_lib::tools::registry::ToolRegistry::default_tools(),
+            PermissionChecker::allow_all(),
+            state,
+            QueryEngineConfig {
+                max_turns: Some(1),
+                verbose: false,
+                unattended: true,
+                agent_kind: agent_code_lib::output_styles::AgentKind::Main,
+            },
+        );
+        match execute("/deploy-notes", &mut engine) {
+            CommandResult::Prompt(prompt) => prompt,
+            _ => panic!("a skill command must expand to a prompt"),
+        }
+    }
+
+    /// `SECURITY.md` ("Skill Safety"): the setting covers skills run as
+    /// slash commands, not only those the model loads.
+    #[test]
+    fn skill_command_honors_disable_skill_shell_execution() {
+        let out = run_skill(true);
+        assert!(!out.contains("from-the-shell-block"), "{out}");
+        assert!(out.contains("[Shell execution disabled"), "{out}");
+        assert!(run_skill(false).contains("from-the-shell-block"));
     }
 }
